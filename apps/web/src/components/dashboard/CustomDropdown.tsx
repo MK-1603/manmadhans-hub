@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, Check } from 'lucide-react';
 
@@ -19,6 +19,7 @@ interface CustomDropdownProps {
 export const CustomDropdown = ({ options, value, onChange, placeholder = 'Select Option', icon, label }: CustomDropdownProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const uid = useId();
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -26,8 +27,15 @@ export const CustomDropdown = ({ options, value, onChange, placeholder = 'Select
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const selectedOption = options.find(opt => opt.id === value || opt.name === value);
@@ -38,6 +46,8 @@ export const CustomDropdown = ({ options, value, onChange, placeholder = 'Select
       
       <motion.button
         type="button"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
         whileTap={{ scale: 0.98 }}
         onClick={() => setIsOpen(!isOpen)}
         className={`w-full h-full flex items-center justify-between gap-3 px-4 rounded-2xl text-[13px] font-bold transition-all duration-300 group
@@ -83,7 +93,7 @@ export const CustomDropdown = ({ options, value, onChange, placeholder = 'Select
                   >
                     {isSelected && (
                       <motion.div
-                        layoutId="activeOptionBg"
+                        layoutId={`activeOptionBg-${uid}`}
                         className="absolute inset-0 bg-[var(--neon)] rounded-xl"
                         initial={false}
                         transition={{ type: 'spring', damping: 25, stiffness: 300 }}

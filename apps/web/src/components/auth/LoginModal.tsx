@@ -37,8 +37,12 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
   const [googleError, setGoogleError] = useState("");
   const [failedGoogleEmail, setFailedGoogleEmail] = useState("");
   const [onboardingStep, setOnboardingStep] = useState(0);
+  const [helloName, setHelloName] = useState("there");
+  const popupRef = useRef<Window | null>(null);
+  const timersRef = useRef<number[]>([]);
 
-  const API_URL = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/v1`;
+  const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+  const API_URL = `${API_BASE}/api/v1`;
 
   // Reset state when modal opens
   useEffect(() => {
@@ -83,6 +87,23 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
   };
 
 
+  useEffect(() => {
+    if (!isOpen) {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+      return;
+    }
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      window.removeEventListener("keydown", handleEsc);
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+    };
+  }, [isOpen, onClose]);
+
   const handleWelcomeContinue = () => {
     const user = { role: typeof window !== "undefined" ? localStorage.getItem("user_role") : "" };
     const loggedInRoleRaw = user.role || 'member';
@@ -100,12 +121,12 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
   };
 
   const handleSuccessfulAuth = (data: any) => {
-    // Store JWT Token
-    if (data.token) {
+    if (data.token && data.user) {
       localStorage.setItem("session_token", data.token);
-      localStorage.setItem("user_role", data.user.role);
-      localStorage.setItem("user_name", data.user.username || data.user.id);
-      // Use both sessionStorage AND localStorage flag so dashboard can detect active session
+      localStorage.setItem("user_role", data.user.role || "member");
+      const displayName = data.user.username || data.user.id || "there";
+      localStorage.setItem("user_name", displayName);
+      setHelloName(displayName);
       sessionStorage.setItem("session_active", "true");
       localStorage.setItem("session_active_flag", "true");
       localStorage.setItem("session_start_time", Date.now().toString());
@@ -115,93 +136,46 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
     setGoogleLoading(false);
 
     goTo("verifying");
-    setTimeout(() => {
+    const t1 = window.setTimeout(() => {
       goTo("welcome");
-      // Auto redirect to dashboard after 2.5s
-      setTimeout(() => {
+      const t2 = window.setTimeout(() => {
         handleWelcomeContinue();
       }, 2500);
+      timersRef.current.push(t2);
     }, 1000);
+    timersRef.current.push(t1);
   };
 
-  const loginWithGoogleAccessToken = async (token: string) => {
-    setIsLoading(true);
-    setError("");
-    try {
-      const response = await fetch(`${API_URL}/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessToken: token }),
-      });
-
-      const data = await response.json();
-      if (!response.ok) {
-        if (response.status === 403 || data.error?.toLowerCase().includes("not authorized") || data.error?.toLowerCase().includes("unauthorized")) {
-          // Show inline account-not-found page inside modal
-          setIsLoading(false);
-          setGoogleLoading(false);
-          goTo("account-not-found");
-          return;
-        }
-        throw new Error(data.error || "Google authentication failed");
-      }
-
-      handleSuccessfulAuth(data);
-    } catch (err: any) {
-      setError(err.message);
-      setIsLoading(false);
-      setGoogleLoading(false);
+  const safeParseJson = async (response: Response) => {
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return { error: `Server responded with status ${response.status}` };
     }
+    return response.json();
   };
 
-  const simulateGoogleLogin = async (mockEmail: string) => {
-    setIsLoading(true);
-    setError("");
-    try {
-      const response = await fetch(`${API_URL}/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mockEmail }),
-      });
-
-      const data = await response.json();
-      if (!response.ok) {
-        if (response.status === 403 || data.error?.toLowerCase().includes("not authorized") || data.error?.toLowerCase().includes("unauthorized")) {
-          // Show inline account-not-found page inside modal
-          setFailedGoogleEmail(mockEmail);
-          setIsLoading(false);
-          setGoogleLoading(false);
-          goTo("account-not-found");
-          return;
-        }
-        throw new Error(data.error || "Google authentication failed");
-      }
-
-      handleSuccessfulAuth(data);
-    } catch (err: any) {
-      setGoogleError(err.message || "Authentication failed");
-      setIsLoading(false);
-      setGoogleLoading(false);
-    }
-  };
-
-  // Message listener for popup communication (real Google OAuth flow)
+  // Strict origin & popup source validation for Google OAuth postMessage
   useEffect(() => {
+    let expectedOrigin = "";
+    try {
+      expectedOrigin = new URL(API_BASE).origin;
+    } catch {
+      expectedOrigin = "";
+    }
+
     const handleAuthMessage = (event: MessageEvent) => {
-      // Only process messages that have our expected structure.
-      // Do NOT do strict origin check — the API may be on a different domain (e.g. Render).
-      // We validate by checking the message type/content instead.
+      if (!expectedOrigin || event.origin !== expectedOrigin) return;
+      if (popupRef.current && event.source !== popupRef.current) return;
       if (!event.data || typeof event.data !== "object") return;
       if (event.data.type !== "GOOGLE_AUTH_SUCCESS" && event.data.type !== "GOOGLE_AUTH_FAILURE") return;
 
       if (event.data.type === "GOOGLE_AUTH_SUCCESS") {
         const { token, user } = event.data;
-        if (!token || !user) return; // Ignore malformed messages
+        if (!token || !user) return;
         handleSuccessfulAuth({ token, user });
       } else if (event.data.type === "GOOGLE_AUTH_FAILURE") {
         const errMsg = event.data.error || "";
         if (errMsg === "Unauthorized account" || errMsg.toLowerCase().includes("unauthorized") || errMsg.toLowerCase().includes("not authorized")) {
-          // Show inline account-not-found page inside modal
           setIsLoading(false);
           setGoogleLoading(false);
           goTo("account-not-found");
@@ -218,27 +192,11 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
     return () => {
       window.removeEventListener("message", handleAuthMessage);
     };
-  }, [API_URL]);
+  }, [API_BASE]);
 
   const handleGoogleClick = () => {
-    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1073860505474-mockclientid.apps.googleusercontent.com";
-    const isLocalhost = typeof window !== 'undefined' &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-
-    if (clientId.includes("mockclientid") && isLocalhost) {
-      setGoogleStep("list");
-      setGoogleError("");
-      setCustomGoogleEmail("");
-      setGoogleLoading(false);
-      goTo("google-chooser");
-      return;
-    }
-
-    // Real Passport.js Flow
     setIsLoading(true);
     setError("");
-
-    console.log("[Auth] Initiating Google OAuth popup. Target API URL:", API_URL);
 
     const width = 500;
     const height = 650;
@@ -250,45 +208,20 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
       "GoogleSignIn",
       `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,scrollbars=yes,resizable=yes`
     );
+    popupRef.current = popup;
 
-    const timer = setInterval(() => {
+    const timer = window.setInterval(() => {
       if (!popup || popup.closed) {
-        clearInterval(timer);
+        window.clearInterval(timer);
         setIsLoading(false);
       }
     }, 1000);
-  };
-
-  const handleSelectGoogleEmail = (selectedEmail: string) => {
-    setGoogleLoading(true);
-    setGoogleError("");
-
-    // Simulate realistic Google server round-trip delay
-    setTimeout(async () => {
-      try {
-        await simulateGoogleLogin(selectedEmail);
-      } catch (err: any) {
-        setGoogleError(err.message || "Authentication failed");
-        setGoogleLoading(false);
-      }
-    }, 1500);
+    timersRef.current.push(timer);
   };
 
   const handleCustomGoogleSubmit = () => {
     if (!customGoogleEmail) return;
-
-    let formattedEmail = customGoogleEmail.trim();
-    if (!formattedEmail.includes("@")) {
-      formattedEmail += "@gmail.com";
-    }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(formattedEmail)) {
-      setGoogleError("Please enter a valid Gmail address.");
-      return;
-    }
-
-    handleSelectGoogleEmail(formattedEmail);
+    setGoogleError("Direct mock Google login is disabled. Use Google Sign-In.");
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
@@ -296,35 +229,32 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
     if (!email) return;
     setIsLoading(true);
     setError("");
-    
+
     try {
       const fullEmail = email.includes("@") ? email : `${email}@gmail.com`;
       const response = await fetch(`${API_URL}/auth/check-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: fullEmail }),
+        signal: AbortSignal.timeout(10000),
       });
 
-      const data = await response.json();
+      const data = await safeParseJson(response);
       if (!response.ok) {
-        throw new Error(data.error || "Account not found");
+        if (response.status === 404) {
+          goTo("account-not-found");
+          setIsLoading(false);
+          return;
+        }
+        throw new Error(data.error || "Unable to verify email");
       }
 
-      if (data.user) {
-        setDetectedUser({ username: data.user.username, role: data.user.role });
-      } else {
-        setDetectedUser({});
-      }
-
+      setDetectedUser({});
       setIsLoading(false);
       goTo("login-password");
     } catch (err: any) {
       setIsLoading(false);
-      if (err.message === "Account not found" || err.message?.includes("not found")) {
-        goTo("account-not-found");
-      } else {
-        setError(err.message || "An error occurred");
-      }
+      setError(err.message || "An error occurred");
     }
   };
 
@@ -336,21 +266,21 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
 
     const fullEmail = email.includes("@") ? email : `${email}@gmail.com`;
 
-    // ── Offline login: use cached credentials ─────────────
+    // Offline login: check cached credentials with 24h TTL
     const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
     if (isOffline) {
       try {
-        const { getOfflineAuthRecord, sha256 } = await import("@/lib/offlineCache");
+        const { getOfflineAuthRecord, verifyOfflinePasskey } = await import("@/lib/offlineCache");
         const record = await getOfflineAuthRecord(fullEmail);
-        if (record) {
-          const inputHash = await sha256(pass);
-          if (inputHash === record.passkeyHash) {
-            // Restore session from cached record
+        const maxOfflineAgeMs = 24 * 60 * 60 * 1000;
+        if (record && Date.now() - record.cachedAt <= maxOfflineAgeMs) {
+          const matched = await verifyOfflinePasskey(pass, record);
+          if (matched) {
             handleSuccessfulAuth({ token: record.token, user: record.user });
             return;
           }
         }
-        setError("Offline mode: credentials not recognised. Connect to the internet to log in for the first time.");
+        setError("Offline session expired or credentials not recognised. Connect to the internet to sign in.");
       } catch {
         setError("Offline login failed. Please check your connection.");
       }
@@ -358,46 +288,34 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
       return;
     }
 
-    // ── Online login ──────────────────────────────────────
     try {
-      console.log("[Auth] Initiating standard login. Target API URL:", API_URL);
       const response = await fetch(`${API_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: fullEmail, passkey: pass }),
+        signal: AbortSignal.timeout(10000),
       });
 
-      const data = await response.json();
-
+      const data = await safeParseJson(response);
       if (!response.ok) {
         throw new Error(data.error || "Authentication failed");
       }
 
-      // Check if force password change is required (first-time login)
-      if (data.user.mustChangePassword) {
-        setRecoveryEmail(fullEmail); // Store for the reset flow
+      if (data.user?.mustChangePassword) {
+        setRecoveryEmail(fullEmail);
         setError("First-time login detected. Please establish your permanent passkey.");
         goTo("password-change");
         setIsLoading(false);
         return;
       }
 
-      // Cache credentials for future offline login
       try {
-        const { cacheAuthRecord, sha256 } = await import("@/lib/offlineCache");
-        const passkeyHash = await sha256(pass);
-        await cacheAuthRecord({
-          email: fullEmail,
-          passkeyHash,
-          token: data.token,
-          user: data.user,
-          cachedAt: Date.now(),
-        });
+        const { createOfflineAuthRecord, cacheAuthRecord } = await import("@/lib/offlineCache");
+        const record = await createOfflineAuthRecord(fullEmail, pass, data.token, data.user);
+        await cacheAuthRecord(record);
       } catch { /* non-critical */ }
 
-      // Standard login for existing accounts
       handleSuccessfulAuth(data);
-
     } catch (err: any) {
       setError(err.message);
       setIsLoading(false);
@@ -416,18 +334,20 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: fullEmail }),
+        signal: AbortSignal.timeout(10000),
       });
 
-      const data = await response.json();
+      const data = await safeParseJson(response);
+      setIsLoading(false);
       if (!response.ok) {
-        throw new Error(data.error || "Account not found");
+        setError(data.error || "Please contact an authorized workspace Owner to reset your access.");
+        return;
       }
 
-      setRecoveredPassword(data.recoveryPassword);
-      setIsLoading(false);
+      setRecoveredPassword("");
       goTo("reset");
     } catch (err: any) {
-      setError(err.message || "Account not found");
+      setError(err.message || "Recovery unavailable");
       setIsLoading(false);
     }
   };
@@ -461,29 +381,31 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
           oldPasskey: oldPass,
           newPasskey: pass
         }),
+        signal: AbortSignal.timeout(10000),
       });
 
-      const data = await response.json();
+      const data = await safeParseJson(response);
       if (!response.ok) {
         throw new Error(data.error || "Reset failed. Verify your old passkey.");
       }
 
-      // Store JWT Token and details
-      if (data.token) {
+      if (data.token && data.user) {
         localStorage.setItem("session_token", data.token);
-        localStorage.setItem("user_role", data.user.role);
-        localStorage.setItem("user_name", data.user.username || data.user.id);
+        localStorage.setItem("user_role", data.user.role || "member");
+        const displayName = data.user.username || data.user.id || "there";
+        localStorage.setItem("user_name", displayName);
+        setHelloName(displayName);
         sessionStorage.setItem("session_active", "true");
         localStorage.setItem("session_active_flag", "true");
         localStorage.setItem("session_start_time", Date.now().toString());
       }
 
-      // After successful reset, show success screen then redirect
       setIsLoading(false);
       goTo("success");
-      setTimeout(() => {
+      const t = window.setTimeout(() => {
         goTo("create-identity");
       }, 2000);
+      timersRef.current.push(t);
     } catch (err: any) {
       setError(err.message);
       setIsLoading(false);
@@ -519,12 +441,19 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
           username: identityStr.toUpperCase(),
           email: currentEmail
         }),
+        signal: AbortSignal.timeout(10000),
       });
 
-      const data = await response.json();
+      const data = await safeParseJson(response);
       if (!response.ok) {
         throw new Error(data.error || "Failed to establish identity.");
       }
+
+      if (data.token) {
+        localStorage.setItem("session_token", data.token);
+      }
+      localStorage.setItem("user_name", identityStr.toUpperCase());
+      setHelloName(identityStr.toUpperCase());
 
       setIsLoading(false);
       goTo("terms");
@@ -536,9 +465,10 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
 
   const handleTermsAccept = () => {
     goTo("activation");
-    setTimeout(() => {
+    const t = window.setTimeout(() => {
       goTo("onboarding");
-    }, 4000); // 4 seconds matrix animation
+    }, 4000);
+    timersRef.current.push(t);
   };
 
   const handleOnboardingFinish = () => {
@@ -604,59 +534,64 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          className="fixed inset-0 z-[1000] flex items-center justify-center p-0 sm:p-4 md:p-8"
+          key="login-modal-overlay"
+          className="fixed inset-0 z-[1000] flex items-center justify-center p-0 sm:p-6 md:p-8"
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }}
+          animate={{ opacity: 1, transition: { duration: 0.25, ease: [0.16, 1, 0.3, 1] } }}
+          exit={{ opacity: 0, transition: { duration: 0.24, ease: [0.4, 0, 1, 1] } }}
         >
-          {/* Animated Mesh Gradient Background */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[-2] bg-[var(--bg)] overflow-hidden"
-          >
-            <div className="absolute inset-0 opacity-40 mix-blend-normal sm:mix-blend-screen dark:mix-blend-normal sm:dark:mix-blend-color-dodge">
-              <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-[var(--emerald)] rounded-full mix-blend-normal sm:mix-blend-multiply filter blur-[60px] sm:blur-[100px] opacity-50 sm:animate-blob" />
-              <div className="absolute top-[-10%] right-[-10%] w-[50%] h-[50%] bg-[var(--neon)] rounded-full mix-blend-normal sm:mix-blend-multiply filter blur-[60px] sm:blur-[100px] opacity-50 sm:animate-blob sm:animation-delay-2000" />
-              <div className="absolute bottom-[-20%] left-[20%] w-[60%] h-[60%] bg-[var(--mint)] rounded-full mix-blend-normal sm:mix-blend-multiply filter blur-[60px] sm:blur-[100px] opacity-50 sm:animate-blob sm:animation-delay-4000" />
-            </div>
-            {/* Grid Pattern Overlay */}
-            <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-[0.03] dark:opacity-[0.05] bg-center [mask-image:linear-gradient(180deg,white,rgba(255,255,255,0))]" />
-          </motion.div>
+          {/* Lightweight Static Ambient Gradient (zero GPU blur-filter overhead) */}
+          <div className="fixed inset-0 z-[-2] bg-[var(--bg)] sm:bg-transparent overflow-hidden pointer-events-none">
+            <div
+              className="absolute inset-0 opacity-60 sm:opacity-35"
+              style={{
+                background:
+                  "radial-gradient(circle at 12% 15%, rgba(16, 185, 129, 0.16), transparent 45%), radial-gradient(circle at 88% 15%, rgba(59, 130, 246, 0.16), transparent 45%), radial-gradient(circle at 50% 90%, rgba(139, 92, 246, 0.12), transparent 50%)",
+              }}
+            />
+          </div>
 
-          {/* Darken Backdrop */}
+          {/* Backdrop (Tablet & Desktop Pop-Up) */}
           <motion.div
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.2, ease: "easeOut" } }}
+            exit={{ opacity: 0, transition: { duration: 0.18, ease: "easeIn" } }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/10 dark:bg-black/40 backdrop-blur-[8px] z-[-1]"
+            className="fixed inset-0 bg-slate-900/25 sm:backdrop-blur-[4px] z-[-1]"
           />
 
-          {/* Centered Glass Modal */}
+          {/* Mobile: Clean Full-Screen Page | Tablet & Desktop: Centered Pop-Up */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20, transition: { duration: 0.15, ease: "easeOut" } }}
-            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className={`relative w-full h-full max-w-[880px] ${currentPage === 'onboarding' ? 'sm:h-[680px]' : 'sm:h-auto sm:min-h-[520px]'} rounded-none sm:rounded-[24px] overflow-hidden border-0 sm:border border-[var(--border2)] shadow-none sm:shadow-[var(--shadow-card),var(--glow)] bg-[var(--bg)] sm:bg-[var(--glass)] backdrop-blur-none sm:backdrop-blur-2xl flex flex-col md:flex-row transition-all duration-500`}
+            key="login-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Workspace Authentication"
+            initial={{ opacity: 0, scale: 0.97, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] } }}
+            exit={{ opacity: 0, scale: 0.97, y: 12, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
+            className={`relative will-change-transform w-full h-[100dvh] sm:h-auto ${
+              currentPage === 'onboarding'
+                ? 'sm:max-w-[540px] md:max-w-[880px] sm:h-[680px]'
+                : 'sm:max-w-[500px] md:max-w-[880px] sm:min-h-[520px] sm:max-h-[90vh]'
+            } rounded-none sm:rounded-[24px] overflow-hidden border-0 sm:border border-[var(--border2)] shadow-none sm:shadow-[0_20px_60px_rgba(15,23,42,0.14)] bg-[var(--bg)] sm:bg-white flex flex-col md:flex-row`}
           >
-            {/* Desktop Close Button */}
+            {/* Tablet & Desktop Pop-Up Close Button */}
             <button
               onClick={onClose}
-              className="hidden md:flex absolute top-6 right-6 z-[100] w-10 h-10 items-center justify-center rounded-full bg-[var(--bg2)]/50 border border-[var(--border2)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--border3)] transition-all duration-250 backdrop-blur-md cursor-pointer outline-none focus:outline-none"
+              aria-label="Close modal"
+              className="hidden sm:flex absolute top-5 right-5 z-[100] w-9 h-9 items-center justify-center rounded-full bg-slate-100/90 border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition-colors duration-200 cursor-pointer outline-none focus:outline-none"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
 
-            {/* Mobile Back/Close Button */}
+            {/* Mobile Single-Page Back/Close Button */}
             <button
               onClick={() => {
                 if (currentPage !== "login-email") goTo("login-email");
                 else onClose();
               }}
-              className="md:hidden absolute left-4 z-[100] w-10 h-10 flex items-center justify-center rounded-full bg-[var(--bg2)]/50 border border-[var(--border2)] text-[var(--muted)] hover:text-[var(--text)] transition-all duration-250 backdrop-blur-md cursor-pointer outline-none focus:outline-none"
+              aria-label={currentPage !== "login-email" ? "Go back" : "Close modal"}
+              className="sm:hidden absolute left-4 z-[100] w-10 h-10 flex items-center justify-center rounded-full bg-white/90 border border-slate-200 text-slate-600 hover:text-slate-900 transition-colors duration-200 shadow-sm cursor-pointer outline-none focus:outline-none"
               style={{ top: "calc(16px + env(safe-area-inset-top))" }}
             >
               {currentPage !== "login-email" ? <ArrowLeft size={20} /> : <X size={20} />}
@@ -664,7 +599,7 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
 
             {/* Left Branding Panel */}
             <div className={`hidden ${currentPage === 'onboarding' ? '' : 'md:flex md:w-[45%]'} relative flex-col p-[40px] border-r border-[var(--border2)] bg-[var(--bg2)]/30 overflow-hidden`}>
-              <AnimatePresence mode="popLayout" custom={direction}>
+              <AnimatePresence initial={false} mode="wait" custom={direction}>
                 <motion.div
                   key={currentPage === "lost-key" || currentPage === "reset" ? "lost-key-left" : "login-left"}
                   custom={direction}
@@ -786,13 +721,13 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
             </div>
 
             {/* Right Form Panel */}
-            <div className={`w-full flex-1 overflow-y-auto pt-[calc(80px+env(safe-area-inset-top))] flex flex-col justify-center relative overscroll-none ${
-              currentPage === 'onboarding' ? 'p-0 h-full' : 'p-[32px_24px] md:p-[40px_48px] md:w-[55%]'
+            <div className={`w-full flex-1 overflow-y-auto pt-[calc(72px+env(safe-area-inset-top))] sm:pt-10 flex flex-col justify-start sm:justify-center relative overscroll-none ${
+              currentPage === 'onboarding' ? 'p-0 h-full' : 'p-[28px_24px] sm:p-[36px_36px] md:p-[40px_48px] md:w-[55%]'
             }`}>
               {/* Optional top accent line */}
               <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[var(--neon)] to-transparent opacity-50" />
 
-              <AnimatePresence custom={direction} mode="popLayout">
+              <AnimatePresence initial={false} custom={direction} mode="wait">
                 {currentPage === "login-email" && (
                   <motion.div
                     key="login-email"
@@ -1297,7 +1232,7 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
                       className="flex flex-col items-center w-full"
                     >
                       <h2 className="font-display text-[28px] md:text-[36px] font-extrabold text-[var(--text)] tracking-tight mb-2">
-                        Hello, <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--neon)] to-[var(--emerald)]">{typeof window !== "undefined" ? localStorage.getItem("user_name") || detectedUser?.username || "there" : "there"}</span>
+                        Hello, <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--neon)] to-[var(--emerald)]">{helloName}</span>
                       </h2>
                       <p className="text-[14px] text-[var(--muted)] mb-10 max-w-[280px]">
                         Welcome back to ManMadhan's Hub. Your workspace is secured and ready.
@@ -1348,6 +1283,7 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
                                     identityInputRefs.current[index] = el;
                                   }}
                                   type="text"
+                                  aria-label={`Identity character ${index + 1}`}
                                   value={val}
                                   onChange={(e) => handleOTPChange(index, e.target.value)}
                                   onKeyDown={(e) => handleOTPKeyDown(index, e)}
@@ -1469,92 +1405,20 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.95 }}
-                    className="flex flex-col items-center justify-center py-6 h-full w-full max-w-[340px] mx-auto"
+                    className="flex flex-col items-center justify-center py-6 h-full w-full max-w-[340px] mx-auto text-center"
                   >
-                    <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center shadow-sm mb-4">
-                      <svg width="24" height="24" viewBox="0 0 18 18">
-                        <path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 01-1.796 2.716v2.259h2.908C18.619 14.083 17.64 11.773 17.64 9.2z" fill="#4285F4" />
-                        <path d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 009 18z" fill="#34A853" />
-                        <path d="M3.964 10.706A5.41 5.41 0 013.682 9c0-.593.102-1.17.282-1.706V4.962H.957A8.996 8.996 0 000 9c0 1.452.348 2.827.957 4.038l3.007-2.332z" fill="#FBBC05" />
-                        <path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 00.957 4.962L3.964 7.294C4.672 5.163 6.656 3.58 9 3.58z" fill="#EA4335" />
-                      </svg>
-                    </div>
                     <h2 className="font-display text-[22px] font-extrabold text-[var(--text)] tracking-tight mb-2">
-                      Mock Sign In
+                      Google Sign-In
                     </h2>
-                    <p className="text-[12px] text-[var(--muted)] text-center mb-6">
-                      (Development Only) Select an account to simulate Google OAuth login.
+                    <p className="text-[12px] text-[var(--muted)] mb-6">
+                      Please continue using verified Google OAuth authentication.
                     </p>
-
-                    {googleError && (
-                      <div className="w-full bg-red-500/10 border border-red-500/20 rounded-[12px] p-3 text-[12px] text-red-500 mb-4 flex items-center gap-2">
-                        <X size={14} className="shrink-0" />
-                        <span>{googleError}</span>
-                      </div>
-                    )}
-
-                    {googleStep === "list" ? (
-                      <div className="w-full flex flex-col gap-3">
-                        <button
-                          onClick={() => handleSelectGoogleEmail("superadmin@manmadhanshub.com")}
-                          disabled={googleLoading}
-                          className="w-full p-4 flex items-center gap-4 border border-[var(--border2)] rounded-[14px] hover:border-[var(--neon)] hover:bg-[var(--neon)]/5 transition-all text-left group disabled:opacity-50 cursor-pointer"
-                        >
-                          <div className="w-10 h-10 rounded-full bg-[var(--neon)]/20 text-[var(--neon)] font-bold flex items-center justify-center uppercase shrink-0">
-                            S
-                          </div>
-                          <div className="flex flex-col">
-                            <span className="text-[14px] font-bold text-[var(--text)]">Super Admin</span>
-                            <span className="text-[11px] text-[var(--muted)]">superadmin@manmadhanshub.com</span>
-                          </div>
-                        </button>
-                        <button
-                          onClick={() => handleSelectGoogleEmail("user@manmadhanshub.com")}
-                          disabled={googleLoading}
-                          className="w-full p-4 flex items-center gap-4 border border-[var(--border2)] rounded-[14px] hover:border-[var(--neon)] hover:bg-[var(--neon)]/5 transition-all text-left group disabled:opacity-50 cursor-pointer"
-                        >
-                          <div className="w-10 h-10 rounded-full bg-[var(--emerald)]/20 text-[var(--emerald)] font-bold flex items-center justify-center uppercase shrink-0">
-                            U
-                          </div>
-                          <div className="flex flex-col">
-                            <span className="text-[14px] font-bold text-[var(--text)]">Demo User</span>
-                            <span className="text-[11px] text-[var(--muted)]">user@manmadhanshub.com</span>
-                          </div>
-                        </button>
-                        <button
-                          onClick={() => setGoogleStep("custom")}
-                          disabled={googleLoading}
-                          className="w-full p-3 mt-2 text-[13px] font-bold text-[var(--text)] border border-[var(--border)] rounded-[12px] hover:bg-[var(--bg2)] transition-all cursor-pointer"
-                        >
-                          Use another account
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="w-full flex flex-col gap-4">
-                        <input
-                          type="text"
-                          value={customGoogleEmail}
-                          onChange={(e) => setCustomGoogleEmail(e.target.value)}
-                          placeholder="Email or phone"
-                          className="w-full h-[48px] bg-transparent border border-[var(--border2)] rounded-[12px] px-4 text-[14px] text-[var(--text)] outline-none focus:border-[var(--neon)] focus:bg-[var(--bg2)]/30 transition-all"
-                        />
-                        <div className="flex items-center gap-3 mt-2">
-                          <button
-                            onClick={() => setGoogleStep("list")}
-                            className="flex-1 h-[44px] rounded-[12px] border border-[var(--border2)] text-[13px] font-bold text-[var(--text)] hover:bg-[var(--bg2)] transition-all cursor-pointer"
-                          >
-                            Back
-                          </button>
-                          <button
-                            onClick={handleCustomGoogleSubmit}
-                            disabled={googleLoading || !customGoogleEmail}
-                            className="flex-1 h-[44px] rounded-[12px] bg-[var(--text)] text-[var(--bg)] text-[13px] font-bold hover:opacity-90 disabled:opacity-50 transition-all cursor-pointer flex items-center justify-center gap-2"
-                          >
-                            {googleLoading ? <Loader2 size={16} className="animate-spin" /> : 'Next'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <button
+                      onClick={() => goTo("login-email")}
+                      className="btn-3d-primary w-full h-[46px] rounded-[12px] text-[13px] font-bold cursor-pointer"
+                    >
+                      Back to Login
+                    </button>
                   </motion.div>
                 )}
 
@@ -1788,24 +1652,6 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
               )}
             </div>
           </motion.div>
-
-          <style jsx global>{`
-            @keyframes blob {
-              0% { transform: translate(0px, 0px) scale(1); }
-              33% { transform: translate(30px, -50px) scale(1.1); }
-              66% { transform: translate(-20px, 20px) scale(0.9); }
-              100% { transform: translate(0px, 0px) scale(1); }
-            }
-            .animate-blob {
-              animation: blob 7s infinite;
-            }
-            .animation-delay-2000 {
-              animation-delay: 2s;
-            }
-            .animation-delay-4000 {
-              animation-delay: 4s;
-            }
-          `}</style>
         </motion.div>
       )}
     </AnimatePresence>

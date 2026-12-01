@@ -7,9 +7,30 @@ import {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
+export function safeExternalUrl(raw?: string | null): string {
+  if (!raw) return '#';
+  const trimmed = String(raw).trim();
+  if (!trimmed) return '#';
+  const hasExplicitScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  if (hasExplicitScheme && !/^https?:\/\//i.test(trimmed)) {
+    return '#';
+  }
+  const candidate = hasExplicitScheme ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL
+  }
+  return '#';
+}
+
 export function getToolProxyUrl(toolUrl: string): string {
-  const normalized = toolUrl.startsWith('http') ? toolUrl : `https://${toolUrl}`;
-  return `${API_BASE}/api/v1/tools/gateway/proxy?url=${encodeURIComponent(normalized)}`;
+  const safe = safeExternalUrl(toolUrl);
+  if (safe === '#') return '';
+  return `${API_BASE}/api/v1/tools/gateway/proxy?url=${encodeURIComponent(safe)}`;
 }
 
 /** Stale-while-revalidate: show cache immediately, refresh in background */

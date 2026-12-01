@@ -37,29 +37,59 @@ export const PlatformSettings = ({ onTabChange }: { onTabChange?: (tabId: string
   // Active Sessions State
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
 
-  const handleLaunchVersion = () => {
+  const handleLaunchVersion = async () => {
     if (!draftVersion) return;
-    setSystemVersion(draftVersion);
-    setVersionFeature(draftFeature || 'Minor Update');
-    setVersionDetails(draftDetails || 'General optimizations and stability improvements.');
-    
-    // Broadcast real-time push notification to all users globally
+    const nextVersion = draftVersion;
+    const nextFeature = draftFeature || 'Minor Update';
+    const nextDetails = draftDetails || 'General optimizations and stability improvements.';
+
+    setSystemVersion(nextVersion);
+    setVersionFeature(nextFeature);
+    setVersionDetails(nextDetails);
+
+    const token = localStorage.getItem('session_token');
+    if (token) {
+      await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/workspace/settings/platform_config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          value: { systemVersion: nextVersion, versionFeature: nextFeature, versionDetails: nextDetails },
+        }),
+      }).catch(() => {});
+    }
+
     socket.emit('client_trigger_notification', {
       title: 'Platform Genesis Update',
-      desc: `Global Deployment: Version ${draftVersion} is now live.`,
+      desc: `Global Deployment: Version ${nextVersion} is now live.`,
       type: 'success',
-      roles: ['owner', 'admin', 'member']
+      roles: ['owner', 'member']
     });
 
     setDraftVersion('');
     setDraftFeature('');
     setDraftDetails('');
-    showToast(`BROADCAST: Version ${draftVersion} has been deployed globally. All systems automatically updated.`, 'success');
+    showToast(`BROADCAST: Version ${nextVersion} has been deployed globally.`, 'success');
   };
 
   useEffect(() => {
-    const t = setTimeout(() => setIsLoading(false), 800);
-    return () => clearTimeout(t);
+    const token = localStorage.getItem('session_token');
+    if (!token) {
+      setIsLoading(false);
+      return;
+    }
+    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/workspace/settings/platform_config`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.value) {
+          if (data.value.systemVersion) setSystemVersion(data.value.systemVersion);
+          if (data.value.versionFeature) setVersionFeature(data.value.versionFeature);
+          if (data.value.versionDetails) setVersionDetails(data.value.versionDetails);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setIsLoading(false));
   }, []);
 
   useEffect(() => {
@@ -81,7 +111,17 @@ export const PlatformSettings = ({ onTabChange }: { onTabChange?: (tabId: string
     };
   }, []);
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    const token = localStorage.getItem('session_token');
+    if (token) {
+      await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/workspace/settings/platform_config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          value: { systemVersion, versionFeature, versionDetails },
+        }),
+      }).catch(() => {});
+    }
     setIsSaved(true);
     showToast('Platform configuration saved', 'success');
     setTimeout(() => setIsSaved(false), 2500);

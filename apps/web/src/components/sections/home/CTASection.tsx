@@ -17,7 +17,13 @@ export default function CTASection() {
     let width = (canvas.width = canvas.parentElement?.clientWidth || window.innerWidth);
     let height = (canvas.height = canvas.parentElement?.clientHeight || 400);
 
-    const particles: any[] = [];
+    let cachedRgb = getComputedStyle(document.documentElement).getPropertyValue('--particle-rgb').trim() || '126, 242, 82';
+    const observer = new MutationObserver(() => {
+      cachedRgb = getComputedStyle(document.documentElement).getPropertyValue('--particle-rgb').trim() || '126, 242, 82';
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-theme-color', 'class'] });
+
+    const particles: Particle[] = [];
     const particleCount = 20;
 
     class Particle {
@@ -40,8 +46,7 @@ export default function CTASection() {
       }
       draw() {
         if (!ctx) return;
-        const rgb = getComputedStyle(document.documentElement).getPropertyValue('--particle-rgb').trim() || '126, 242, 82';
-        ctx.fillStyle = `rgba(${rgb}, ${this.opacity})`;
+        ctx.fillStyle = `rgba(${cachedRgb}, ${this.opacity})`;
         ctx.beginPath();
         ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
         ctx.fill();
@@ -50,19 +55,24 @@ export default function CTASection() {
 
     for (let i = 0; i < particleCount; i++) particles.push(new Particle());
 
+    let frameId = 0;
     const animate = () => {
       ctx.clearRect(0, 0, width, height);
       particles.forEach((p) => { p.update(); p.draw(); });
-      requestAnimationFrame(animate);
+      frameId = requestAnimationFrame(animate);
     };
-    animate();
+    frameId = requestAnimationFrame(animate);
 
     const handleResize = () => {
       width = canvas.width = canvas.parentElement?.clientWidth || window.innerWidth;
       height = canvas.height = canvas.parentElement?.clientHeight || 400;
     };
     window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    return () => {
+      cancelAnimationFrame(frameId);
+      observer.disconnect();
+      window.removeEventListener("resize", handleResize);
+    };
   }, []);
 
   return (

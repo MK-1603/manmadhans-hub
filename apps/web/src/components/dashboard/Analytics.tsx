@@ -15,13 +15,15 @@ import {
 const Counter = ({ value }: { value: string }) => {
   const [display, setDisplay] = useState('0');
   useEffect(() => {
-    const n = parseInt(value);
+    const hasCommas = String(value).includes(',');
+    const n = parseInt(String(value).replace(/,/g, ''), 10);
     if (isNaN(n)) { setDisplay(value); return; }
+    if (n === 0) { setDisplay('0'); return; }
     let cur = 0;
     const step = Math.max(1, Math.ceil(n / 60));
     const id = setInterval(() => {
       cur = Math.min(cur + step, n);
-      setDisplay(String(cur));
+      setDisplay(hasCommas ? cur.toLocaleString() : String(cur));
       if (cur >= n) clearInterval(id);
     }, 16);
     return () => clearInterval(id);
@@ -31,7 +33,7 @@ const Counter = ({ value }: { value: string }) => {
 
 // ─── Mini sparkline ──────────────────────────────────────────────────────────
 const SparkLine = ({ color = 'var(--neon)' }: { color?: string }) => {
-  const pts = useMemo(() => Array.from({ length: 10 }, () => Math.random() * 30 + 10), []);
+  const pts = useMemo(() => [16, 22, 19, 28, 25, 33, 29, 36, 32, 39], []);
   const max = Math.max(...pts);
   const h = 40;
   const w = 80;
@@ -220,22 +222,23 @@ export const PlatformAnalytics = () => {
   useEffect(() => {
     const updateTime = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }));
     updateTime();
-    const t = setInterval(updateTime, 1000);
+    const t = setInterval(updateTime, 30000);
     return () => clearInterval(t);
   }, []);
 
   useEffect(() => {
     if (!socket.connected) socket.connect();
     socket.emit('request_analytics');
-    socket.on('analytics_update', (update: any) => {
+    const handleAnalyticsUpdate = (update: any) => {
       setData((prev: any) => ({
         ...prev, ...update,
         trends: update.trends || prev.trends || {
-          pageViews: '+14.8%', apiCalls: '+28.2%', session: '+4.6%', tokens: '-2.1%',
+          pageViews: '0', apiCalls: '0', session: '0', tokens: '0',
         },
       }));
-    });
-    return () => { socket.off('analytics_update'); };
+    };
+    socket.on('analytics_update', handleAnalyticsUpdate);
+    return () => { socket.off('analytics_update', handleAnalyticsUpdate); };
   }, []);
 
   const triggerScan = () => {

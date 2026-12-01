@@ -1,0 +1,16 @@
+# Dependency Usage & Lockfile Evidence
+Node.js: v20.18.0 | npm: 10.8.2 (packageManager in root package.json: npm@11.12.1)
+package-lock.json lockfileVersion: 3 (1,055 locked entries)
+
+API Direct Dependencies (apps/api/package.json):
+- UNUSED in apps/api: @langchain/core (^1.1.48), @langchain/openai (^1.4.7), langchain (^1.4.2), @prisma/adapter-pg (^7.8.0), @prisma/client (^7.8.0), bullmq (^5.77.2), ioredis (^5.10.1)
+- IMPORTED BUT UNCALLED: morgan (^1.10.0, imported in apps/api/src/app.ts:9, never invoked)
+- USED: @socket.io/cluster-adapter (^0.3.0), @socket.io/sticky (^1.0.4), bcrypt (^6.0.0), compression (^1.8.0), cors (^2.8.5), dotenv (^16.4.7), express (^4.21.2 -> locked 4.22.2), express-rate-limit (^8.5.2), helmet (^8.0.0 -> locked 8.1.0), jsonwebtoken (^9.0.3), passport (^0.7.0), passport-google-oauth20 (^2.0.0), pg (^8.13.1 -> locked 8.20.0), socket.io (^4.8.1 -> locked 4.8.3), web-push (^3.6.7)
+- TYPE MISMATCH: @types/express (^5.0.0 -> locked 5.0.6) vs express (^4.21.2 -> locked 4.22.2)
+
+Web Direct Dependencies (apps/web/package.json):
+- USED/REFERENCED: @base-ui/react (^1.5.0), class-variance-authority (^0.7.1), clsx (^2.1.1), framer-motion (^12.38.0), lucide-react (^1.17.0), next (16.2.6), next-themes (^0.4.6), react (19.2.4 -> locked 19.2.6), react-dom (19.2.4 -> locked 19.2.6), shadcn (^4.10.0), socket.io-client (^4.8.3), tailwind-merge (^3.6.0), three (^0.184.0), tw-animate-css (^1.4.0)
+- CONFIG MISMATCH: apps/web/package.json lists eslint-config-next (16.2.6) and omits @repo/eslint-config, while apps/web/eslint.config.mjs imports @repo/eslint-config/next-js. apps/web/tsconfig.json and apps/api/tsconfig.json omit @repo/typescript-config.
+
+Shared ESLint Config (packages/eslint-config/base.js):
+- Loads eslint-plugin-only-warn, converting all ESLint errors into warnings.

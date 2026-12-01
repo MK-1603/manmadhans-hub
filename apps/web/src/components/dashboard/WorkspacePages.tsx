@@ -43,6 +43,7 @@ import { AddTools } from './AddTools';
 import { UploadHistory } from './UploadHistory';
 import { socket } from '@/lib/socket';
 import { getRecommendedTools } from '@/lib/recommendationEngine';
+import { safeExternalUrl } from '@/lib/workspaceData';
 import { SandboxViewer } from '@/components/workspace/SandboxViewer';
 import {
   loadCategories,
@@ -358,9 +359,9 @@ const PremiumToolCard = ({
               <Play size={12} className="fill-current" />
             </button>
           )}
-          {tool.url && (
+          {safeExternalUrl(tool.url) && (
             <a
-              href={tool.url}
+              href={safeExternalUrl(tool.url)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
@@ -709,8 +710,8 @@ export const SearchAITools = ({
   // Filter tools alphabetically, search queries, and selected parameters
   const filteredTools = useMemo(() => {
     return tools.filter(tool => {
-      const matchesSearch = tool.name.toLowerCase().includes(deferredSearchQuery.toLowerCase()) ||
-        tool.description.toLowerCase().includes(deferredSearchQuery.toLowerCase());
+      const matchesSearch = (tool.name || '').toLowerCase().includes(deferredSearchQuery.toLowerCase()) ||
+        (tool.description || '').toLowerCase().includes(deferredSearchQuery.toLowerCase());
       const matchesCategory = selectedCategory === 'all' || tool.category_name === selectedCategory;
 
       const pricingClean = (tool.pricing_model || 'free').toLowerCase();
@@ -1221,8 +1222,8 @@ const EntityListCard = ({
               <span className={`text-[8px] font-black w-5 h-5 flex items-center justify-center rounded-full border ${pricingColor} cursor-help`} title={tool.pricing_model || 'Free'}>
                 {pricingIcon}
               </span>
-              {tool.url && (
-                <a href={tool.url} target="_blank" rel="noopener noreferrer" className="text-[var(--muted)] hover:text-[var(--neon)] transition-colors p-1 bg-[var(--input-bg)] rounded-md border border-[var(--border)] hover:border-[var(--neon)]" onClick={e => e.stopPropagation()}>
+              {safeExternalUrl(tool.url) && (
+                <a href={safeExternalUrl(tool.url)} target="_blank" rel="noopener noreferrer" className="text-[var(--muted)] hover:text-[var(--neon)] transition-colors p-1 bg-[var(--input-bg)] rounded-md border border-[var(--border)] hover:border-[var(--neon)]" onClick={e => e.stopPropagation()}>
                   <ExternalLink size={12} />
                 </a>
               )}
@@ -1736,8 +1737,8 @@ export const SavedTools = ({ onViewDetails }: { onViewDetails: (id: string | num
 
   const savedToolsList = useMemo(() => {
     return tools.filter(t => savedToolIds.includes(t.id) && (
-      t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.description.toLowerCase().includes(searchQuery.toLowerCase())
+      (t.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (t.description || '').toLowerCase().includes(searchQuery.toLowerCase())
     ));
   }, [tools, savedToolIds, searchQuery]);
 
@@ -2339,8 +2340,8 @@ export const ExploreTools = ({ onViewDetails }: { onViewDetails: (id: string | n
   // Filtered tools list
   const filteredTools = useMemo(() => {
     return tools.filter(tool => {
-      const matchesSearch = tool.name.toLowerCase().includes(deferredSearchQuery.toLowerCase()) ||
-        tool.description.toLowerCase().includes(deferredSearchQuery.toLowerCase());
+      const matchesSearch = (tool.name || '').toLowerCase().includes(deferredSearchQuery.toLowerCase()) ||
+        (tool.description || '').toLowerCase().includes(deferredSearchQuery.toLowerCase());
       const matchesCategory = selectedCategory === 'all' || tool.category_name === selectedCategory;
       return matchesSearch && matchesCategory;
     });
@@ -2604,12 +2605,13 @@ export const DailyAITools = ({ onViewDetails, onTabChange }: { onViewDetails: (i
   useEffect(() => {
     fetchData();
 
-    socket.on('analytics_update', () => {
+    const onAnalyticsUpdate = () => {
       fetchData();
-    });
+    };
+    socket.on('analytics_update', onAnalyticsUpdate);
 
     return () => {
-      socket.off('analytics_update');
+      socket.off('analytics_update', onAnalyticsUpdate);
     };
   }, []);
 
@@ -3082,7 +3084,4 @@ export const DailyAITools = ({ onViewDetails, onTabChange }: { onViewDetails: (i
     </div>
   );
 };
-function setLoading(arg0: boolean) {
-  throw new Error('Function not implemented.');
-}
 

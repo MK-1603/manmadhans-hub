@@ -2,77 +2,87 @@ import { Router } from 'express';
 import { query } from '../lib/db.js';
 import { triggerRealTimeUpdate } from '../lib/realtime.js';
 import { io } from '../lib/socket.js';
-import { authorize } from '../middleware/auth.js';
+import { authorize, AuthenticatedUser } from '../middleware/auth.js';
 import { globalCache } from '../lib/cache.js';
 
 const router = Router();
 
-// Fetch all user-contributed tools with advanced filtering and pagination
+function toJsonStringArray(val: unknown): string {
+  if (Array.isArray(val)) return JSON.stringify(val);
+  if (typeof val === 'string') {
+    return JSON.stringify(
+      val
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+  }
+  return JSON.stringify([]);
+}
+
 router.get('/', async (req, res) => {
-  const page = parseInt(req.query.page as string) || 1;
+  const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
   const limit = 30;
   const offset = (page - 1) * limit;
-  const { category, platform, pricing, search, all } = req.query;
+  const { category, platform, pricing, search, all, featured } = req.query;
 
-  const cacheKey = `user-tools-${page}-${category || ''}-${platform || ''}-${search || ''}-${all || ''}`;
+  const cacheKey = `user-tools-${page}-${category || ''}-${platform || ''}-${pricing || ''}-${featured || ''}-${search || ''}-${all || ''}`;
   const cachedData = globalCache.get(cacheKey);
   if (cachedData) {
     return res.json(cachedData);
   }
 
   try {
-    const selectCols = 'id, name, slug, short_description, description, url, logo_url, category_id, category_name, category_icon, pricing_model, pricing_details, developer_name, model_version, platform_type, launch_date, tool_status, is_featured, rating, source, is_active, is_archived, created_at, tags';
-    let queryStr = `SELECT ${selectCols} FROM user_tools WHERE is_archived = false`;
-    let countQueryStr = 'SELECT COUNT(*) FROM user_tools WHERE is_archived = false';
+    const selectCols =
+      'id, created_by, name, slug, short_description, description, url, logo_url, category_id, category_name, category_icon, sub_category, micro_category, pricing_model, pricing_details, developer_name, model_version, platform_type, launch_date, tool_status, is_featured, rating, source, is_active, is_archived, created_at, tags';
+    let whereClause = ' WHERE is_archived = false';
     const params: any[] = [];
-    const countParams: any[] = [];
 
     if (category && category !== 'all') {
       params.push(category);
-      countParams.push(category);
-      const filter = ` AND (category_name = $${params.length} OR category_id = $${params.length})`;
-      queryStr += filter;
-      countQueryStr += ` AND (category_name = $${countParams.length} OR category_id = $${countParams.length})`;
+      whereClause += ` AND (category_name = $${params.length} OR category_id = $${params.length})`;
     }
 
     if (platform && platform !== 'all') {
       params.push(`%${platform}%`);
-      countParams.push(`%${platform}%`);
-      const filter = ` AND platform_type ILIKE $${params.length}`;
-      queryStr += filter;
-      countQueryStr += ` AND platform_type ILIKE $${countParams.length}`;
+      whereClause += ` AND platform_type ILIKE $${params.length}`;
+    }
+
+    if (pricing && pricing !== 'all') {
+      params.push(String(pricing).toLowerCase());
+      whereClause += ` AND LOWER(COALESCE(pricing_model, 'free')) = $${params.length}`;
+    }
+
+    if (featured === 'true') {
+      whereClause += ' AND is_featured = true';
     }
 
     if (search) {
       params.push(`%${search}%`);
-      countParams.push(`%${search}%`);
-      const filter = ` AND (name ILIKE $${params.length} OR description ILIKE $${params.length})`;
-      queryStr += filter;
-      countQueryStr += ` AND (name ILIKE $${countParams.length} OR description ILIKE $${countParams.length})`;
+      whereClause += ` AND (name ILIKE $${params.length} OR description ILIKE $${params.length} OR url ILIKE $${params.length})`;
     }
 
-    if (all === 'true') {
-      queryStr += ` ORDER BY name ASC`;
-    } else {
-      queryStr += ` ORDER BY name ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-      params.push(limit, offset);
+    const countResult = await query(`SELECT COUNT(*) FROM user_tools${whereClause}`, params);
+    const total = parseInt(countResult.rows[0].count, 10);
+
+    let queryStr = `SELECT ${selectCols} FROM user_tools${whereClause} ORDER BY name ASC`;
+    const listParams = [...params];
+    if (all !== 'true') {
+      queryStr += ` LIMIT $${listParams.length + 1} OFFSET $${listParams.length + 2}`;
+      listParams.push(limit, offset);
     }
 
-    const result = await query(queryStr, params);
-    const countResult = await query(countQueryStr, countParams);
-    const total = parseInt(countResult.rows[0].count);
-
+    const result = await query(queryStr, listParams);
     const responsePayload = {
       tools: result.rows,
       pagination: {
         total,
         pages: Math.max(1, Math.ceil(total / limit)),
-        currentPage: page
-      }
+        currentPage: page,
+      },
     };
 
-    globalCache.set(cacheKey, responsePayload, 2000); // Cache for 2 seconds
-
+    globalCache.set(cacheKey, responsePayload, 2000);
     res.json(responsePayload);
   } catch (err) {
     console.error('Fetch User Tools Error:', err);
@@ -80,98 +90,117 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Add a new user intelligence asset
 router.post('/', authorize(['owner', 'member']), async (req, res) => {
-  const {
-    name, slug, short_description, description, use_case,
-    key_features, search_keywords, url, logo_url,
-    category_id, category_name, category_icon,
-    pricing_model, pricing_details,
-    developer_name, model_version, platform_type, launch_date,
-    tool_status, is_featured, integrations, rating, tags, source
-  } = req.body;
+  const authUser = (req as any).user as AuthenticatedUser;
+  const body = req.body || {};
+
+  const name = body.name;
+  const category_name = body.category_name;
+  const category_id = body.category_id;
 
   if (!name || !category_name) {
     return res.status(400).json({ message: 'Asset Name and Sector are required for registration.' });
   }
 
   try {
-    // Resolve Category/Sector parameters dynamically
-    let resolvedCategoryId = category_id;
+    let resolvedCategoryId = category_id || '';
     let resolvedCategoryName = category_name;
-    let resolvedCategoryIcon = category_icon;
+    let resolvedCategoryIcon = body.category_icon || '📦';
 
-    const catRes = await query(
-      'SELECT * FROM categories WHERE name = $1 OR id = $2',
-      [category_name, category_id || '']
-    );
+    const catRes = await query('SELECT * FROM categories WHERE name = $1 OR id = $2', [
+      category_name,
+      category_id || '',
+    ]);
     if (catRes.rows.length > 0) {
       resolvedCategoryId = catRes.rows[0].id;
       resolvedCategoryName = catRes.rows[0].name;
       resolvedCategoryIcon = catRes.rows[0].icon;
     }
 
-    const isFeatured = is_featured === true || is_featured === 'true' || is_featured === 'Yes';
-    const parsedRating = parseFloat(rating) || 0;
-
-    const isOwner = (req.user as any)?.role === 'owner';
-    const finalToolStatus = isOwner ? (tool_status || 'active') : 'pending';
+    const isOwner = authUser.role === 'owner';
+    const isFeatured = isOwner
+      ? body.is_featured === true || body.is_featured === 'true' || body.featured === true
+      : false;
+    const finalToolStatus = isOwner ? body.tool_status || 'active' : 'pending';
+    const parsedRating = parseFloat(body.rating) || 0;
+    const resolvedUrl = body.url || body.website_url || '';
+    const resolvedPricing = body.pricing_model || body.pricing_type || 'Free';
+    const resolvedModel = body.model_version || body.ai_model_used || '';
+    const rawPlatform = body.platform_type || body.platform_support || 'Web';
+    const resolvedPlatform = Array.isArray(rawPlatform) ? rawPlatform.join(', ') : rawPlatform;
 
     const insertRes = await query(
       `INSERT INTO user_tools (
-        name, slug, short_description, description, use_case,
+        created_by, name, slug, short_description, description, use_case,
         key_features, search_keywords, url, logo_url,
-        category_id, category_name, category_icon, 
+        category_id, category_name, category_icon, sub_category, micro_category,
         pricing_model, pricing_details,
         developer_name, model_version, platform_type, launch_date,
         tool_status, is_featured, integrations, rating, tags, source
       ) VALUES (
-        $1, $2, $3, $4, $5,
-        $6, $7, $8, $9,
-        $10, $11, $12, 
-        $13, $14, $15,
-        $16, $17, $18, $19,
-        $20, $21, $22, $23, $24
+        $1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10,
+        $11, $12, $13, $14, $15,
+        $16, $17, $18,
+        $19, $20, $21, $22,
+        $23, $24, $25, $26, $27
       ) RETURNING id`,
       [
-        name, slug, short_description, description, use_case,
-        JSON.stringify(key_features || []), JSON.stringify(search_keywords || []), url, logo_url,
-        resolvedCategoryId, resolvedCategoryName, resolvedCategoryIcon,
-        pricing_model, pricing_details,
-        developer_name, model_version, platform_type, launch_date,
-        finalToolStatus, isFeatured, JSON.stringify(integrations || []), parsedRating, JSON.stringify(tags || []), source || 'user'
+        authUser.id,
+        name,
+        body.slug || '',
+        body.short_description || '',
+        body.description || '',
+        body.use_case || '',
+        toJsonStringArray(body.key_features),
+        toJsonStringArray(body.search_keywords),
+        resolvedUrl,
+        body.logo_url || null,
+        resolvedCategoryId,
+        resolvedCategoryName,
+        resolvedCategoryIcon,
+        body.sub_category || null,
+        body.micro_category || null,
+        resolvedPricing,
+        body.pricing_details || resolvedPricing,
+        body.developer_name || '',
+        resolvedModel,
+        resolvedPlatform,
+        body.launch_date || '',
+        finalToolStatus,
+        isFeatured,
+        toJsonStringArray(body.integrations),
+        parsedRating,
+        toJsonStringArray(body.tags),
+        body.source || 'user',
       ]
     );
 
     const insertedId = insertRes.rows[0].id;
+    globalCache.deleteByPrefix('user-tools-');
 
-    if (isOwner) {
-      // Intentionally left blank, user_tools does not sync to ai_tools
-    } else {
-      // If a member added it, trigger notification to Owners
-      io.emit('tool_submitted_for_review', {
+    if (!isOwner && io) {
+      io.to('role:owner').emit('tool_submitted_for_review', {
         id: insertedId,
-        name: name,
-        user: (req.user as any)?.username || 'Unknown Member'
+        name,
+        user: authUser.username,
       });
-      // Also send the system notification
-      io.emit('notification', {
+      io.to('role:owner').emit('notification', {
         title: 'Tool Uploaded',
-        desc: `${name} has been uploaded to the registry.`,
+        desc: `${name} has been submitted for review.`,
         type: 'zap',
-        roles: ['owner', 'admin', 'member']
+        roles: ['owner'],
       });
     }
 
-    await triggerRealTimeUpdate();
-    res.json({ success: true, message: 'User intelligence asset integrated into separate user database.' });
+    triggerRealTimeUpdate().catch(() => {});
+    res.status(201).json({ success: true, id: insertedId, message: 'User intelligence asset registered.' });
   } catch (err) {
     console.error('Add User Tool Error:', err);
     res.status(500).json({ message: 'Failed to integrate user neural node.' });
   }
 });
 
-// Fetch a single user tool by ID
 router.get('/:id', async (req, res) => {
   const { id } = req.params;
   try {
@@ -186,33 +215,31 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// Update user asset details and status
 router.patch('/:id', authorize(['owner', 'member']), async (req, res) => {
+  const authUser = (req as any).user as AuthenticatedUser;
   const { id } = req.params;
-  const {
-    name, slug, short_description, description, use_case,
-    key_features, search_keywords, url, logo_url,
-    category_id, category_name, category_icon,
-    pricing_model, pricing_details,
-    developer_name, model_version, platform_type, launch_date,
-    tool_status, is_featured, integrations, rating, tags,
-    is_archived, is_active
-  } = req.body;
+  const body = req.body || {};
 
   try {
-    const oldToolRes = await query('SELECT name, slug FROM user_tools WHERE id = $1', [id]);
-    const oldName = oldToolRes.rows[0]?.name;
-    const oldSlug = oldToolRes.rows[0]?.slug;
+    const existingRes = await query('SELECT id, created_by FROM user_tools WHERE id = $1', [id]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ message: 'User intelligence asset not found.' });
+    }
 
-    let resolvedCategoryId = category_id;
-    let resolvedCategoryName = category_name;
-    let resolvedCategoryIcon = category_icon;
+    const existing = existingRes.rows[0];
+    if (authUser.role !== 'owner' && existing.created_by !== authUser.id) {
+      return res.status(403).json({ message: 'You can only modify tools you submitted.' });
+    }
 
-    if (category_name || category_id) {
-      const catRes = await query(
-        'SELECT * FROM categories WHERE name = $1 OR id = $2',
-        [category_name || '', category_id || '']
-      );
+    let resolvedCategoryId = body.category_id;
+    let resolvedCategoryName = body.category_name;
+    let resolvedCategoryIcon = body.category_icon;
+
+    if (body.category_name || body.category_id) {
+      const catRes = await query('SELECT * FROM categories WHERE name = $1 OR id = $2', [
+        body.category_name || '',
+        body.category_id || '',
+      ]);
       if (catRes.rows.length > 0) {
         resolvedCategoryId = catRes.rows[0].id;
         resolvedCategoryName = catRes.rows[0].name;
@@ -222,7 +249,6 @@ router.patch('/:id', authorize(['owner', 'member']), async (req, res) => {
 
     const updateFields: string[] = [];
     const params: any[] = [];
-
     const addField = (col: string, val: any) => {
       if (val !== undefined) {
         params.push(val);
@@ -230,56 +256,54 @@ router.patch('/:id', authorize(['owner', 'member']), async (req, res) => {
       }
     };
 
-    addField('name', name);
-    addField('slug', slug);
-    addField('short_description', short_description);
-    addField('description', description);
-    addField('use_case', use_case);
-    addField('url', url);
-    addField('logo_url', logo_url);
+    addField('name', body.name);
+    addField('slug', body.slug);
+    addField('short_description', body.short_description);
+    addField('description', body.description);
+    addField('use_case', body.use_case);
+    addField('url', body.url !== undefined ? body.url : body.website_url);
+    addField('logo_url', body.logo_url);
     addField('category_id', resolvedCategoryId);
     addField('category_name', resolvedCategoryName);
     addField('category_icon', resolvedCategoryIcon);
+    addField('sub_category', body.sub_category);
+    addField('micro_category', body.micro_category);
+    addField('pricing_model', body.pricing_model !== undefined ? body.pricing_model : body.pricing_type);
+    addField('pricing_details', body.pricing_details);
+    addField('developer_name', body.developer_name);
+    addField('model_version', body.model_version !== undefined ? body.model_version : body.ai_model_used);
 
-    addField('pricing_model', pricing_model);
-    addField('pricing_details', pricing_details);
-    addField('developer_name', developer_name);
-    addField('model_version', model_version);
-    addField('platform_type', platform_type);
-    addField('launch_date', launch_date);
-    addField('tool_status', tool_status);
-    addField('is_archived', is_archived);
-    addField('is_active', is_active);
-
-    if (is_featured !== undefined) {
-      addField('is_featured', is_featured === true || is_featured === 'true' || is_featured === 'Yes');
+    const rawPlatform = body.platform_type !== undefined ? body.platform_type : body.platform_support;
+    if (rawPlatform !== undefined) {
+      addField('platform_type', Array.isArray(rawPlatform) ? rawPlatform.join(', ') : rawPlatform);
     }
 
-    if (key_features !== undefined) {
-      addField('key_features', Array.isArray(key_features) ? JSON.stringify(key_features) : JSON.stringify(key_features.split(',').map((s: string) => s.trim()).filter(Boolean)));
+    addField('launch_date', body.launch_date);
+
+    // Only owners may approve/feature/archive
+    if (authUser.role === 'owner') {
+      addField('tool_status', body.tool_status);
+      addField('is_archived', body.is_archived);
+      addField('is_active', body.is_active);
+      const rawFeatured = body.is_featured !== undefined ? body.is_featured : body.featured;
+      if (rawFeatured !== undefined) {
+        addField('is_featured', rawFeatured === true || rawFeatured === 'true' || rawFeatured === 'Yes');
+      }
     }
-    if (search_keywords !== undefined) {
-      addField('search_keywords', Array.isArray(search_keywords) ? JSON.stringify(search_keywords) : JSON.stringify(search_keywords.split(',').map((s: string) => s.trim()).filter(Boolean)));
-    }
-    if (integrations !== undefined) {
-      addField('integrations', Array.isArray(integrations) ? JSON.stringify(integrations) : JSON.stringify(integrations.split(',').map((s: string) => s.trim()).filter(Boolean)));
-    }
-    if (tags !== undefined) {
-      addField('tags', Array.isArray(tags) ? JSON.stringify(tags) : JSON.stringify(tags.split(',').map((s: string) => s.trim()).filter(Boolean)));
-    }
-    if (rating !== undefined) {
-      addField('rating', parseFloat(rating) || 0);
-    }
+
+    if (body.key_features !== undefined) addField('key_features', toJsonStringArray(body.key_features));
+    if (body.search_keywords !== undefined) addField('search_keywords', toJsonStringArray(body.search_keywords));
+    if (body.integrations !== undefined) addField('integrations', toJsonStringArray(body.integrations));
+    if (body.tags !== undefined) addField('tags', toJsonStringArray(body.tags));
+    if (body.rating !== undefined) addField('rating', parseFloat(body.rating) || 0);
 
     if (updateFields.length > 0) {
       params.push(id);
-      const queryStr = `UPDATE user_tools SET ${updateFields.join(', ')} WHERE id = $${params.length}`;
-      await query(queryStr, params);
-
-      // Sync update to ai_tools removed to maintain database separation
+      await query(`UPDATE user_tools SET ${updateFields.join(', ')} WHERE id = $${params.length}`, params);
+      globalCache.deleteByPrefix('user-tools-');
     }
 
-    await triggerRealTimeUpdate();
+    triggerRealTimeUpdate().catch(() => {});
     res.json({ success: true, message: 'User asset protocols updated.' });
   } catch (err) {
     console.error('PATCH User Asset Error:', err);
@@ -287,21 +311,25 @@ router.patch('/:id', authorize(['owner', 'member']), async (req, res) => {
   }
 });
 
-// Delete a user asset permanently
 router.delete('/:id', authorize(['owner', 'member']), async (req, res) => {
+  const authUser = (req as any).user as AuthenticatedUser;
   const { id } = req.params;
+
   try {
-    const oldToolRes = await query('SELECT name, slug FROM user_tools WHERE id = $1', [id]);
-    const oldName = oldToolRes.rows[0]?.name;
-    const oldSlug = oldToolRes.rows[0]?.slug;
+    const existingRes = await query('SELECT id, created_by FROM user_tools WHERE id = $1', [id]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ message: 'User intelligence asset not found.' });
+    }
+
+    if (authUser.role !== 'owner' && existingRes.rows[0].created_by !== authUser.id) {
+      return res.status(403).json({ message: 'You can only delete tools you submitted.' });
+    }
 
     await query('DELETE FROM user_tools WHERE id = $1', [id]);
-
-    // Deletion from ai_tools removed to maintain database separation
-
-    await triggerRealTimeUpdate();
+    globalCache.deleteByPrefix('user-tools-');
+    triggerRealTimeUpdate().catch(() => {});
     res.json({ success: true, message: 'User asset permanently terminated from registry.' });
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Termination protocol failed.' });
   }
 });

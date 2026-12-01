@@ -1,60 +1,48 @@
 import pg from 'pg';
-import dotenv from 'dotenv';
 import bcrypt from 'bcrypt';
-
-dotenv.config();
+import './config/env.js';
 
 const { Pool } = pg;
+const requiresSsl = Boolean(process.env.DATABASE_URL?.includes('sslmode=') || process.env.DATABASE_URL?.includes('neon.tech'));
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: requiresSsl ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' } : false,
 });
 
 async function resetUsers() {
+  const email = process.env.SEED_OWNER_EMAIL?.trim().toLowerCase();
+  const username = process.env.SEED_OWNER_USERNAME?.trim() || 'Owner';
+  const password = process.env.SEED_OWNER_PASSKEY;
+
+  if (!email || !password) {
+    console.error('Missing SEED_OWNER_EMAIL or SEED_OWNER_PASSKEY environment variables.');
+    process.exit(1);
+  }
+
   try {
-    console.log('=== DATABASE USER RESET PROTOCOL INITIATED ===');
-    
-    // 1. Purge all other users except the main Owner email
-    console.log('Purging all user accounts except Owner (saikrishnanmk1603@gmail.com)...');
-    const deleteRes = await pool.query(
-      "DELETE FROM users WHERE email != 'saikrishnanmk1603@gmail.com'"
-    );
-    console.log(`Successfully purged ${deleteRes.rowCount} accounts from the user directory.`);
+    console.log('=== DATABASE OWNER SEED PROTOCOL INITIATED ===');
+    const hashedPass = await bcrypt.hash(password, 12);
 
-    // 2. Upsert the Owner profile
-    console.log('Ensuring Owner account is seeded...');
-    const email = 'saikrishnanmk1603@gmail.com';
-    const username = 'ManMadhan';
-    const password = 'Welcome@123';
-    const role = 'owner';
-    
-    const checkRes = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
-    const hashedPass = await bcrypt.hash(password, 10);
-
+    const checkRes = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1', [email]);
     if (checkRes.rows.length > 0) {
       await pool.query(
         `UPDATE users 
-         SET username = $1, passkey = $2, role = $3, must_change_password = true 
-         WHERE email = $4`,
-        [username, hashedPass, role, email]
+         SET username = $1, passkey = $2, role = 'owner', must_change_password = true, token_version = COALESCE(token_version, 1) + 1
+         WHERE id = $3`,
+        [username, hashedPass, checkRes.rows[0].id]
       );
-      console.log(`[UPDATE] Confirmed Owner credentials updated for: ${email}`);
+      console.log(`Updated owner account: ${username}`);
     } else {
       await pool.query(
         `INSERT INTO users (email, username, passkey, role, must_change_password) 
-         VALUES ($1, $2, $3, $4, true)`,
-        [email, username, hashedPass, role]
+         VALUES ($1, $2, $3, 'owner', true)`,
+        [email, username, hashedPass]
       );
-      console.log(`[INSERT] Created brand new Owner profile: ${email}`);
+      console.log(`Created owner account: ${username}`);
     }
-
-    console.log(`   └─ MSG: Welcome Owner, ${username}! Deepmind Antigravity Core Synchronized. Owner Clearance Cleared.`);
-    
-    console.log('\n======================================================');
-    console.log('USER DATABASE RESET TO EXCLUSIVE OWNER COMPLETED.');
-    console.log('======================================================\n');
   } catch (err) {
-    console.error('User reset protocol failed:', err);
+    console.error('User seed protocol failed:', err);
+    process.exitCode = 1;
   } finally {
     await pool.end();
   }

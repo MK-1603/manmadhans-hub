@@ -186,8 +186,8 @@ export const EditIdentityView = ({ user, onBack, onSuccess }: EditIdentityViewPr
                             className="absolute z-[100] top-full mt-2 w-full bg-[var(--card-bg)] border border-[var(--border2)] rounded-[14px] p-2 shadow-xl flex flex-col gap-1"
                           >
                             {[
-                              { id: 'Owner', label: 'Owner' },
-                              { id: 'Member', label: 'Member' }
+                              { id: 'owner', label: 'Owner' },
+                              { id: 'member', label: 'Member' }
                             ].map((option) => (
                               <button
                                 key={option.id}

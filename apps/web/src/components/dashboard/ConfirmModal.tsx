@@ -22,7 +22,7 @@ const variantConfig = {
     icon: Trash2,
     iconBg: 'bg-rose-500/10 border-rose-500/30',
     iconColor: 'text-rose-400',
-    confirmBtn: 'bg-rose-500 hover:bg-rose-400 text-[var(--text)] shadow-[0_4px_20px_rgba(244,63,94,0.35)]',
+    confirmBtn: 'bg-rose-500 hover:bg-rose-400 text-white shadow-[0_4px_20px_rgba(244,63,94,0.35)]',
     borderAccent: 'border-rose-500/20',
     labelColor: 'text-rose-400',
   },

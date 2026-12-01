@@ -64,8 +64,11 @@ export const ToolDetails = ({ toolId, onBack, onSelectTool }: ToolDetailsProps) 
       }
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4000);
-      // 1. Fetch current tool details
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/tools/${toolId}`, { signal: controller.signal });
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+      let response = await fetch(`${apiBase}/api/v1/tools/${toolId}`, { signal: controller.signal });
+      if (response.status === 404) {
+        response = await fetch(`${apiBase}/api/v1/user-tools/${toolId}`, { signal: controller.signal });
+      }
       clearTimeout(timeoutId);
       if (!response.ok) throw new Error('Failed to fetch tool data');
       const data = await response.json();
@@ -224,7 +227,7 @@ export const ToolDetails = ({ toolId, onBack, onSelectTool }: ToolDetailsProps) 
 
   const enrichedDescription = useMemo(() => {
     if (!tool) return '';
-    let desc = tool.description || tool.short_description || 'No detailed description available.';
+    const desc = tool.description || tool.short_description || 'No detailed description available.';
     return desc;
   }, [tool]);
 
@@ -357,7 +360,16 @@ export const ToolDetails = ({ toolId, onBack, onSelectTool }: ToolDetailsProps) 
                     Launch Sandbox
                   </button>
                   <button
-                    onClick={() => window.open(tool.url, '_blank')}
+                    onClick={() => {
+                      const raw = String(tool.url || '');
+                      const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                      try {
+                        const parsed = new URL(candidate);
+                        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                          window.open(parsed.toString(), '_blank', 'noopener,noreferrer');
+                        }
+                      } catch {}
+                    }}
                     className="w-full py-3 rounded-xl bg-[var(--text)] text-[var(--bg)] font-bold text-[13px] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shadow-md"
                   >
                     Visit Website

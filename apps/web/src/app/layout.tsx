@@ -97,12 +97,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={cn("scroll-smooth", "font-sans", geist.variable)}>
+    <html lang="en" className={cn("scroll-smooth", "font-sans", geist.variable)}>
       <head>
       </head>
       <body
-        suppressHydrationWarning
-        className={`${jetbrainsMono.variable} ${poppins.variable} font-sans antialiased bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] transition-colors duration-300`}
+        className={`${jetbrainsMono.variable} ${poppins.variable} font-sans antialiased bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]`}
       >
         <AppProviders>{children}</AppProviders>
       </body>

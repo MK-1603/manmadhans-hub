@@ -16,7 +16,6 @@ export const AppSettings = ({ onTabChange, role }: { onTabChange: (tab: string) 
   const [activeSection, setActiveSection] = useState('notifications');
   // Mobile-only navigation state: null = show menu list, string = show detail
   const [mobileActive, setMobileActive] = useState<string | null>(null);
-  const [themeMode, setThemeMode] = useState('dark');
   const [selectedTheme, setSelectedTheme] = useState('Neon Green');
   const [isSaved, setIsSaved] = useState(false);
 
@@ -108,12 +107,7 @@ export const AppSettings = ({ onTabChange, role }: { onTabChange: (tab: string) 
       `;
     }
     styleEl.innerHTML = css;
-    
-    return () => {
-      if (styleEl && styleEl.parentNode) {
-        styleEl.parentNode.removeChild(styleEl);
-      }
-    };
+    localStorage.setItem('hub_reduce_animations', String(!perfToggles.anim));
   }, [perfToggles]);
 
   const [appLockEnabled, setAppLockEnabled] = useState(false);
@@ -125,7 +119,6 @@ export const AppSettings = ({ onTabChange, role }: { onTabChange: (tab: string) 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       setSelectedTheme(localStorage.getItem('theme-color') || 'Neon Green');
-      setThemeMode(localStorage.getItem('theme') || 'dark');
       
       setAppLockEnabled(localStorage.getItem('hub_app_lock_enabled') === 'true');
       setAppLockPin(localStorage.getItem('hub_app_lock_pin') || '');
@@ -141,13 +134,18 @@ export const AppSettings = ({ onTabChange, role }: { onTabChange: (tab: string) 
   ];
 
   const handleSave = () => {
-    if (activeSection === 'security') {
+    const currentPanel = mobileActive || activeSection;
+    if (currentPanel === 'security') {
+      if (appLockEnabled && (!appLockPin || appLockPin.length !== 4)) {
+        showToast('Please enter a 4-digit PIN before enabling App Lock.', 'error');
+        return;
+      }
       localStorage.setItem('hub_app_lock_enabled', String(appLockEnabled));
       localStorage.setItem('hub_app_lock_pin', appLockPin);
       localStorage.setItem('hub_app_lock_timeout', appLockTimeout);
       window.dispatchEvent(new Event('app_lock_settings_changed'));
     }
-    
+
     setIsSaved(true);
     showToast('App settings saved successfully', 'success');
     setTimeout(() => setIsSaved(false), 2000);
@@ -317,20 +315,6 @@ export const AppSettings = ({ onTabChange, role }: { onTabChange: (tab: string) 
           <div>
             <h3 className="text-sm font-black text-[var(--text)] uppercase tracking-widest">Neural Appearance</h3>
             <p className="text-[10px] text-[var(--muted2)] mt-0.5">Customize your interface theme</p>
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          <h4 className="text-[10px] font-black text-[var(--muted)] uppercase tracking-widest">Display Mode</h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {[{ id: 'dark', label: 'Dark Mode', icon: Moon }, { id: 'light', label: 'Light Mode', icon: Sun }].map(mode => (
-              <button key={mode.id} onClick={() => { setThemeMode(mode.id); localStorage.setItem('theme', mode.id); document.documentElement.setAttribute('data-theme', mode.id); window.dispatchEvent(new Event('storage')); }}
-                className={`p-4 rounded-xl border flex items-center gap-3 cursor-pointer ${themeMode === mode.id ? 'border-[var(--neon)] bg-[var(--neon)]/5' : 'border-[var(--border)] bg-[var(--bg)]'}`}>
-                <mode.icon size={18} className={themeMode === mode.id ? 'text-[var(--neon)]' : 'text-[var(--muted2)]'} />
-                <span className="text-[12px] font-bold uppercase tracking-widest">{mode.label}</span>
-                {themeMode === mode.id && <Check size={14} className="ml-auto text-[var(--neon)]" />}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -609,6 +593,13 @@ export const AppSettings = ({ onTabChange, role }: { onTabChange: (tab: string) 
                 <span className="text-[12px] font-bold text-[var(--text)]">
                   {sections.find(s => s.id === mobileActive)?.label}
                 </span>
+                <button
+                  onClick={handleSave}
+                  disabled={isSaved}
+                  className="ml-2 px-3 py-1.5 rounded-lg bg-[var(--neon)] text-black text-[10px] font-black uppercase tracking-wider disabled:opacity-50 cursor-pointer"
+                >
+                  {isSaved ? 'Saved' : 'Save'}
+                </button>
               </div>
 
               {/* Detail content */}
@@ -644,16 +635,14 @@ export const AppSettings = ({ onTabChange, role }: { onTabChange: (tab: string) 
               </p>
             </div>
           </div>
-          {true && (
-            <button
-              onClick={handleSave}
-              disabled={isSaved}
-              className="h-11 px-6 rounded-xl bg-[var(--neon)] hover:opacity-90 text-black text-[11px] font-black uppercase tracking-widest font-mono transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(var(--particle-rgb),0.3)] disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-            >
-              {isSaved ? <ShieldCheck size={16} /> : <Save size={16} />}
-              {isSaved ? 'Saved' : 'Save Changes'}
-            </button>
-          )}
+          <button
+            onClick={handleSave}
+            disabled={isSaved}
+            className="h-11 px-6 rounded-xl bg-[var(--neon)] hover:opacity-90 text-black text-[11px] font-black uppercase tracking-widest font-mono transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(var(--particle-rgb),0.3)] disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+          >
+            {isSaved ? <ShieldCheck size={16} /> : <Save size={16} />}
+            {isSaved ? 'Saved' : 'Save Changes'}
+          </button>
         </motion.div>
 
         <div className="flex-1 flex flex-row gap-5 min-h-0">

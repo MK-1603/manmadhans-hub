@@ -9,12 +9,15 @@ export const AppLockOverlay = () => {
   const [isLocked, setIsLocked] = useState(false);
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [cooldownUntil, setCooldownUntil] = useState<number>(0);
   const { showToast } = useToast();
   
   const [isClient, setIsClient] = useState(false);
 
   // Auto-lock timer reference
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastActivityRef = useRef<number>(0);
 
   useEffect(() => {
     setIsClient(true);
@@ -22,15 +25,16 @@ export const AppLockOverlay = () => {
     // Check if lock is enabled
     const checkLockStatus = () => {
       const enabled = localStorage.getItem('hub_app_lock_enabled') === 'true';
-      const storedPin = localStorage.getItem('hub_app_lock_pin');
+      const storedPin = localStorage.getItem('hub_app_lock_pin') || '';
       
-      if (enabled && storedPin) {
-        // By default, if enabled, lock on initial load unless we want to keep it unlocked per session.
-        // For maximum security, we lock it immediately on mount if it's enabled.
+      if (enabled && /^\d{4}$/.test(storedPin)) {
         const sessionUnlocked = sessionStorage.getItem('hub_app_lock_unlocked') === 'true';
         if (!sessionUnlocked) {
           setIsLocked(true);
         }
+      } else if (enabled) {
+        // Misconfigured lock flag without a valid 4-digit PIN: lock safely rather than silent bypass
+        setIsLocked(true);
       }
     };
     
@@ -48,7 +52,7 @@ export const AppLockOverlay = () => {
   }, []);
 
   useEffect(() => {
-    // Activity tracker for auto-lock
+    // Activity tracker for auto-lock (throttled to avoid resetting timers on every mouse pixel)
     const resetTimer = () => {
       if (isLocked) return;
       
@@ -82,11 +86,14 @@ export const AppLockOverlay = () => {
     const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart'];
     
     const handleActivity = () => {
+      const now = Date.now();
+      if (now - lastActivityRef.current < 2000) return;
+      lastActivityRef.current = now;
       resetTimer();
     };
 
     if (!isLocked) {
-      events.forEach(e => document.addEventListener(e, handleActivity));
+      events.forEach(e => document.addEventListener(e, handleActivity, { passive: true }));
       document.addEventListener('visibilitychange', handleVisibilityChange);
       resetTimer(); // init
     }
@@ -98,12 +105,57 @@ export const AppLockOverlay = () => {
     };
   }, [isLocked]);
 
+  const verifyPin = (enteredPin: string) => {
+    if (Date.now() < cooldownUntil) {
+      showToast('Too many incorrect PIN attempts. Wait a few seconds.', 'error');
+      setPin('');
+      return;
+    }
+
+    const storedPin = localStorage.getItem('hub_app_lock_pin') || '';
+    if (!/^\d{4}$/.test(storedPin)) {
+      setError(true);
+      setTimeout(() => {
+        setPin('');
+        setError(false);
+      }, 500);
+      showToast('App Lock PIN is not configured. Reset PIN in Settings.', 'error');
+      return;
+    }
+
+    if (enteredPin === storedPin) {
+      setFailedAttempts(0);
+      setCooldownUntil(0);
+      setTimeout(() => {
+        setIsLocked(false);
+        setPin('');
+        sessionStorage.setItem('hub_app_lock_unlocked', 'true');
+        showToast('App unlocked successfully', 'success');
+        window.dispatchEvent(new Event('mousemove'));
+      }, 300);
+    } else {
+      const nextAttempts = failedAttempts + 1;
+      setFailedAttempts(nextAttempts);
+      if (nextAttempts >= 5) {
+        setCooldownUntil(Date.now() + 15000);
+        showToast('Too many attempts. Locked for 15 seconds.', 'error');
+      } else {
+        showToast('Incorrect PIN', 'error');
+      }
+      setError(true);
+      setTimeout(() => {
+        setPin('');
+        setError(false);
+      }, 500);
+    }
+  };
+
   const handlePinInput = (digit: string) => {
+    if (Date.now() < cooldownUntil) return;
     if (error) setError(false);
     if (pin.length < 4) {
       const newPin = pin + digit;
       setPin(newPin);
-      
       if (newPin.length === 4) {
         verifyPin(newPin);
       }
@@ -115,29 +167,15 @@ export const AppLockOverlay = () => {
     setPin(prev => prev.slice(0, -1));
   };
 
-  const verifyPin = (enteredPin: string) => {
-    const storedPin = localStorage.getItem('hub_app_lock_pin');
-    if (enteredPin === storedPin) {
-      // Success
-      setTimeout(() => {
-        setIsLocked(false);
-        setPin('');
-        sessionStorage.setItem('hub_app_lock_unlocked', 'true');
-        showToast('App unlocked successfully', 'success');
-        
-        // Trigger activity tracker restart
-        window.dispatchEvent(new Event('mousemove'));
-      }, 300);
-    } else {
-      // Error
-      setError(true);
-      setTimeout(() => {
-        setPin('');
-        setError(false);
-      }, 500);
-      showToast('Incorrect PIN', 'error');
-    }
-  };
+  useEffect(() => {
+    if (!isLocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) handlePinInput(e.key);
+      else if (e.key === 'Backspace') handleDelete();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   if (!isClient) return null;
 

@@ -62,6 +62,12 @@ export const BulkImportTools = () => {
       setImportStatus({ type: 'error', message: 'Invalid file format. Please upload a .json file.' });
       return;
     }
+    const maxBytes = 50 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showToast('Import failed: File exceeds 50MB size limit.', 'error');
+      setImportStatus({ type: 'error', message: 'File exceeds the 50MB bulk import limit.' });
+      return;
+    }
     setImportStatus({ type: 'processing', message: 'Parsing matrix schemas...' });
     try {
       const text = await file.text();

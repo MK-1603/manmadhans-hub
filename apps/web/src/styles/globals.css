@@ -1,5 +1,3 @@
-@import url('https://api.fontshare.com/v2/css?f[]=general-sans@200,300,400,500,600,700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&family=Cinzel:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700;800;900&family=Playfair+Display:wght@400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -27,7 +25,7 @@
 }
 
 @custom-variant dark (&:is(.dark *));
-@variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: 'Inter', 'General Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -51,25 +49,25 @@
   --r-pill: 999px;
   --transition: all .35s ease;
 
-  /* Shadcn Neat Theme - Light */
-  --background: oklch(0.98 0 0); /* Softer off-white */
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0); /* Pure white for cards to stand out */
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --shadcn-muted: oklch(0.96 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* Unified Clean Light Theme */
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #0f172a;
+  --primary-foreground: #f8fafc;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --shadcn-muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  --destructive: #dc2626;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #2563eb;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -77,86 +75,29 @@
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
 
-  /* Elegant Frosted Light Theme */
-  --bg: #F8FAFC;
-  --bg2: #FFFFFF;
-  --bg3: #F1F5F9;
-  --bg4: #E2E8F0;
-  --neon: #2563EB;
+  /* Crisp Light Surface Palette */
+  --bg: #f8fafc;
+  --bg2: #ffffff;
+  --bg3: #f1f5f9;
+  --bg4: #e2e8f0;
+  --neon: #2563eb;
   --emerald: #059669;
-  --mint: #7C3AED;
-  --text: #0F172A;
+  --mint: #7c3aed;
+  --text: #0f172a;
   --muted: #475569;
-  --muted2: #94A3B8;
-  --border2: rgba(0, 0, 0, 0.08);
-  --border3: rgba(0, 0, 0, 0.15);
-  --card-bg: rgba(255, 255, 255, 0.8);
-  --input-bg: rgba(255, 255, 255, 0.9);
-  --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.04);
+  --muted2: #64748b;
+  --border2: rgba(15, 23, 42, 0.08);
+  --border3: rgba(15, 23, 42, 0.14);
+  --card-bg: rgba(255, 255, 255, 0.92);
+  --input-bg: rgba(255, 255, 255, 0.96);
+  --glass: rgba(248, 250, 252, 0.78);
+  --glass2: rgba(255, 255, 255, 0.88);
+  --shadow-card: 0 8px 30px rgba(15, 23, 42, 0.06);
   --glow: none;
   --glow2: none;
   --particle-rgb: 37, 99, 235;
 
-  /* Explicitly define standard system colors that components use inline */
-  --color-bg-primary: var(--bg);
-  --color-bg-secondary: var(--bg2);
-  --color-text-primary: var(--text);
-  --color-text-secondary: var(--muted);
-  --color-text-muted: var(--muted2);
-  --color-neon: var(--neon);
-  --color-emerald: var(--emerald);
-  --border-default: var(--border);
-  --border-strong: var(--border2);
-  --border-subtle: var(--border3);
-}
-
-:root[data-theme="dark"], .dark {
-  /* Shadcn Neat Theme - Dark */
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.145 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --shadcn-muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(0.269 0 0);
-  --input: oklch(0.269 0 0);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-
-  /* Premium Deep Space Dark Theme */
-  --bg: #0A0A0B;
-  --bg2: #161B22;
-  --bg3: #21262D;
-  --bg4: #30363D;
-  --neon: #3B82F6;
-  --emerald: #10B981;
-  --mint: #A855F7;
-  --text: #F8FAFC;
-  --muted: #94A3B8;
-  --muted2: #64748B;
-  --border2: rgba(255, 255, 255, 0.08);
-  --border3: rgba(255, 255, 255, 0.15);
-  --card-bg: rgba(22, 27, 34, 0.7);
-  --input-bg: rgba(22, 27, 34, 0.9);
-  --shadow-card: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
-  --glow: none;
-  --glow2: none;
-  --particle-rgb: 59, 130, 246;
-
-  /* Updating the inline mapped system colors for dark mode */
+  /* Inline mapped system colors */
   --color-bg-primary: var(--bg);
   --color-bg-secondary: var(--bg2);
   --color-text-primary: var(--text);
@@ -213,9 +154,21 @@
     @apply bg-background text-foreground;
   }
   
-  @media (hover: hover) and (pointer: fine) {
-    /* Optional: keep default cursor for "neat" humanized style rather than hidden */
-    /* body, a, button, [role="button"], .cursor-pointer { cursor: none !important; } */
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [type="button"]:not(:disabled),
+  [type="submit"]:not(:disabled),
+  [type="reset"]:not(:disabled),
+  select:not(:disabled),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
   }
 }
 

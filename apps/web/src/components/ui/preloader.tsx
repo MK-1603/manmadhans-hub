@@ -12,10 +12,6 @@ export default function Preloader() {
   const errorPaths = ['/404', '/403', '/account-not-found', '/tools-not-found', '/offline', '/maintenance'];
 
   useEffect(() => {
-    // Clear cache to always start from the beginning as requested
-    localStorage.clear();
-    sessionStorage.clear();
-
     const isSessionActive = sessionStorage.getItem("session_active") === "true";
     const isLocalSessionActive = localStorage.getItem("session_active_flag") === "true";
     const hasToken = !!localStorage.getItem("session_token");

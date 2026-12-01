@@ -10,10 +10,25 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 
 // --- Global Audio Config ---
+let sharedAudioCtx: AudioContext | null = null;
+const getAudioCtx = () => {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    const AudioCtor = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtor) return null;
+    sharedAudioCtx = new AudioCtor();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+};
+
 const playBeep = (freq: number, type: OscillatorType, duration: number, isMuted: boolean) => {
   if (isMuted) return;
   try {
-    const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const audioCtx = getAudioCtx();
+    if (!audioCtx) return;
     const osc = audioCtx.createOscillator();
     const gainNode = audioCtx.createGain();
     
@@ -162,9 +177,13 @@ function SnakeGame({ isMuted }: { isMuted: boolean }) {
   const foodRef = useRef({ x: 5, y: 5 });
   const lastTickTimeRef = useRef(0);
   const gameSpeedRef = useRef(160);
+  const scoreRef = useRef(0);
+  const highScoreRef = useRef(0);
 
   useEffect(() => {
-    setHighScore(Number(localStorage.getItem('high_score_snake') || '0'));
+    const saved = Number(localStorage.getItem('high_score_snake') || '0');
+    setHighScore(saved);
+    highScoreRef.current = saved;
   }, []);
 
   const spawnFood = () => {
@@ -183,6 +202,7 @@ function SnakeGame({ isMuted }: { isMuted: boolean }) {
     snakeRef.current = [...INITIAL_SNAKE];
     dirRef.current = { x: 0, y: -1 };
     nextDirRef.current = { x: 0, y: -1 };
+    scoreRef.current = 0;
     setScore(0);
     gameSpeedRef.current = 160;
     setIsGameOver(false);
@@ -197,9 +217,10 @@ function SnakeGame({ isMuted }: { isMuted: boolean }) {
     setIsGameOver(true);
     setIsPlaying(false);
     playBeep(150, 'sawtooth', 0.4, isMuted);
-    if (score > highScore) {
-      setHighScore(score);
-      localStorage.setItem('high_score_snake', String(score));
+    if (scoreRef.current > highScoreRef.current) {
+      highScoreRef.current = scoreRef.current;
+      setHighScore(scoreRef.current);
+      localStorage.setItem('high_score_snake', String(scoreRef.current));
     }
   };
 
@@ -249,7 +270,8 @@ function SnakeGame({ isMuted }: { isMuted: boolean }) {
 
         if (newHead.x === foodRef.current.x && newHead.y === foodRef.current.y) {
           playBeep(880, 'sine', 0.08, isMuted);
-          setScore(s => s + 10);
+          scoreRef.current += 10;
+          setScore(scoreRef.current);
           gameSpeedRef.current = Math.max(50, gameSpeedRef.current - 4);
           spawnFood();
         } else {
@@ -405,7 +427,7 @@ function Matrix2048({ isMuted }: { isMuted: boolean }) {
 
   const move = (direction: 'UP' | 'DOWN' | 'LEFT' | 'RIGHT') => {
     if (gameOver) return;
-    let tempBoard = board.map(row => [...row]);
+    const tempBoard = board.map(row => [...row]);
     let moved = false;
 
     if (direction === 'LEFT' || direction === 'RIGHT') {
@@ -536,7 +558,7 @@ function ThreatSweeper({ isMuted }: { isMuted: boolean }) {
   const totalMines = 10;
 
   const initBoard = () => {
-    let newGrid: Cell[][] = Array(rows).fill(null).map((_, r) => 
+    const newGrid: Cell[][] = Array(rows).fill(null).map((_, r) => 
       Array(cols).fill(null).map((_, c) => ({
         r, c, isMine: false, neighborCount: 0, isRevealed: false, isFlagged: false
       }))
@@ -726,8 +748,7 @@ function NeuralLinkMatch({ isMuted }: { isMuted: boolean }) {
   const handleCardClick = (id: number) => {
     if (selected.length === 2 || cards[id].isFlipped || cards[id].isMatched || won) return;
 
-    const newCards = [...cards];
-    newCards[id].isFlipped = true;
+    const newCards = cards.map(c => c.id === id ? { ...c, isFlipped: true } : c);
     setCards(newCards);
     playBeep(600, 'sine', 0.05, isMuted);
 
@@ -737,23 +758,24 @@ function NeuralLinkMatch({ isMuted }: { isMuted: boolean }) {
     if (nextSelected.length === 2) {
       setMoves(m => m + 1);
       const [first, second] = nextSelected;
-      if (cards[first].iconIdx === cards[second].iconIdx) {
-        // match
-        newCards[first].isMatched = true;
-        newCards[second].isMatched = true;
+      if (newCards[first].iconIdx === newCards[second].iconIdx) {
+        const matchedCards = newCards.map((c, idx) =>
+          idx === first || idx === second ? { ...c, isMatched: true } : c
+        );
+        setCards(matchedCards);
         setSelected([]);
         playBeep(900, 'sine', 0.08, isMuted);
 
-        if (newCards.every(c => c.isMatched)) {
+        if (matchedCards.every(c => c.isMatched)) {
           setWon(true);
           playBeep(880, 'sine', 0.3, isMuted);
         }
       } else {
         // fail, flip back
         setTimeout(() => {
-          newCards[first].isFlipped = false;
-          newCards[second].isFlipped = false;
-          setCards(newCards);
+          setCards(prev => prev.map((c, idx) =>
+            idx === first || idx === second ? { ...c, isFlipped: false } : c
+          ));
           setSelected([]);
         }, 850);
       }
@@ -827,7 +849,7 @@ function DecryptScramble({ isMuted }: { isMuted: boolean }) {
     setIsSuccess(null);
 
     // Scramble logic
-    let arr = random.word.split('');
+    const arr = random.word.split('');
     while (arr.join('') === random.word) {
       for (let i = arr.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -923,9 +945,17 @@ function QuantumRPS({ isMuted }: { isMuted: boolean }) {
   const [aiSelect, setAiSelect] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [animating, setAnimating] = useState(false);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, []);
 
   const playRound = (choice: string) => {
     if (animating) return;
+    if (intervalRef.current) clearInterval(intervalRef.current);
     setAnimating(true);
     setUserSelect(null);
     setAiSelect(null);
@@ -934,11 +964,14 @@ function QuantumRPS({ isMuted }: { isMuted: boolean }) {
     // animation loop beats
     let ticks = 0;
     playBeep(440, 'sine', 0.05, isMuted);
-    const interval = setInterval(() => {
+    intervalRef.current = setInterval(() => {
       setAiSelect(RPS_CHOICES[ticks % 3].id);
       ticks++;
       if (ticks > 6) {
-        clearInterval(interval);
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current);
+          intervalRef.current = null;
+        }
         
         const aiChoice = RPS_CHOICES[Math.floor(Math.random() * 3)].id;
         setUserSelect(choice);

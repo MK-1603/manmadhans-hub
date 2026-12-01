@@ -93,10 +93,10 @@ export const ToolManagement = ({ initialCategory = 'all' }: { initialCategory?: 
     setLoading(true);
     try {
       let url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/tools?page=${page}`;
-      if (activeCategory !== 'all' && activeCategory !== 'ALL CATEGORIES') url += `&category=${activeCategory}`;
-      if (activePlatform !== 'all' && activePlatform !== 'ALL PLATFORMS') url += `&platform=${activePlatform}`;
+      if (activeCategory !== 'all' && activeCategory !== 'ALL CATEGORIES') url += `&category=${encodeURIComponent(activeCategory)}`;
+      if (activePlatform !== 'all' && activePlatform !== 'ALL PLATFORMS') url += `&platform=${encodeURIComponent(activePlatform)}`;
       if (filterRecommended) url += `&featured=true`;
-      if (debouncedSearchQuery) url += `&search=${debouncedSearchQuery}`;
+      if (debouncedSearchQuery) url += `&search=${encodeURIComponent(debouncedSearchQuery)}`;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         throw new Error('Offline');
       }

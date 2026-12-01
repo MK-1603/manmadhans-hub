@@ -8,10 +8,13 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { socket } from '@/lib/socket';
 import { ConfirmModal, useConfirmModal } from './ConfirmModal';
+import { useToast } from './ToastContext';
 
 export const BackupRecovery = () => {
   const { confirm: openConfirm, modalProps } = useConfirmModal();
+  const { showToast } = useToast();
   const [backups, setBackups] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [backupType, setBackupType] = useState('Full System');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -24,18 +27,29 @@ export const BackupRecovery = () => {
   const authHeader = () => ({ 'Authorization': `Bearer ${localStorage.getItem('session_token')}` });
 
   const fetchBackups = async () => {
+    setIsLoading(true);
     try {
       const res = await fetch(`${API}/api/v1/admin/backups`, { headers: authHeader() });
       const data = await res.json();
-      if (res.ok) setBackups(data);
-    } catch (err) { console.error(err); }
+      if (res.ok && Array.isArray(data)) setBackups(data);
+      else if (!res.ok) showToast(data?.error || 'Failed to load snapshots', 'error');
+    } catch {
+      showToast('Unable to reach backup service', 'error');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
     fetchBackups();
-    socket.on('backup_update', (b: any) => setBackups(p => p.some(x => x.id === b.id) ? p : [b, ...p]));
-    socket.on('backup_purge', (id: string) => setBackups(p => p.filter(b => b.id !== id)));
-    return () => { socket.off('backup_update'); socket.off('backup_purge'); };
+    const onBackupUpdate = (b: any) => setBackups(p => p.some(x => x.id === b.id) ? p : [b, ...p]);
+    const onBackupPurge = (id: string) => setBackups(p => p.filter(b => b.id !== id));
+    socket.on('backup_update', onBackupUpdate);
+    socket.on('backup_purge', onBackupPurge);
+    return () => {
+      socket.off('backup_update', onBackupUpdate);
+      socket.off('backup_purge', onBackupPurge);
+    };
   }, []);
 
   const handleCreate = async () => {
@@ -46,11 +60,16 @@ export const BackupRecovery = () => {
         headers: { 'Content-Type': 'application/json', ...authHeader() },
         body: JSON.stringify({ type: backupType })
       });
-      if (res.ok) {
-        const nb = await res.json();
-        setBackups(p => p.some(b => b.id === nb.id) ? p : [nb, ...p]);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        setBackups(p => p.some(b => b.id === data.id) ? p : [data, ...p]);
+        showToast('Snapshot created', 'success');
+      } else {
+        showToast(data?.error || 'Snapshot creation failed', 'error');
       }
-    } catch (err) { console.error(err); }
+    } catch {
+      showToast('Network error creating snapshot', 'error');
+    }
     finally { setIsCreating(false); }
   };
 
@@ -61,8 +80,15 @@ export const BackupRecovery = () => {
     onConfirm: async () => {
       try {
         const res = await fetch(`${API}/api/v1/admin/backups/${id}`, { method: 'DELETE', headers: authHeader() });
-        if (res.ok) setBackups(p => p.filter(b => b.id !== id));
-      } catch (err) { console.error(err); }
+        if (res.ok) {
+          setBackups(p => p.filter(b => b.id !== id));
+          showToast('Snapshot deleted', 'success');
+        } else {
+          showToast('Failed to delete snapshot', 'error');
+        }
+      } catch {
+        showToast('Network error deleting snapshot', 'error');
+      }
     }
   });
 
@@ -73,8 +99,13 @@ export const BackupRecovery = () => {
     onConfirm: async () => {
       setIsRestoring(id);
       try {
-        await fetch(`${API}/api/v1/admin/backups/${id}/restore`, { method: 'POST', headers: authHeader() });
-      } catch (err) { console.error(err); }
+        const res = await fetch(`${API}/api/v1/admin/backups/${id}/restore`, { method: 'POST', headers: authHeader() });
+        const data = await res.json().catch(() => null);
+        if (res.ok) showToast(data?.message || 'Snapshot restored successfully', 'success');
+        else showToast(data?.error || 'Restore failed', 'error');
+      } catch {
+        showToast('Network error during restore', 'error');
+      }
       finally { setIsRestoring(null); }
     }
   });
@@ -89,7 +120,10 @@ export const BackupRecovery = () => {
       const a = Object.assign(document.createElement('a'), { href: url, download: `backup-${id}-${scope}.json` });
       document.body.appendChild(a); a.click(); a.remove();
       window.URL.revokeObjectURL(url);
-    } catch (err: any) { alert(`Download failed: ${err.message}`); }
+      showToast('Snapshot downloaded', 'success');
+    } catch (err: any) {
+      showToast(`Download failed: ${err?.message || 'Error'}`, 'error');
+    }
     finally { setIsDownloading(null); }
   };
 
@@ -193,7 +227,12 @@ export const BackupRecovery = () => {
         )}
 
         <div className="flex-1 overflow-y-auto no-scrollbar">
-          {backups.length === 0 ? (
+          {isLoading ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-20 px-6 text-center h-full">
+              <RefreshCw size={22} className="text-[var(--neon)] animate-spin" />
+              <p className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-widest">Loading Snapshots…</p>
+            </div>
+          ) : backups.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-4 py-20 px-6 text-center h-full">
               <div className="w-16 h-16 rounded-2xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center">
                 <Archive size={24} className="text-[var(--muted2)]" />
@@ -250,7 +289,7 @@ export const BackupRecovery = () => {
                           {downloadMenuOpenId === backup.id && (
                             <>
                               <div className="fixed inset-0 z-40" onClick={() => setDownloadMenuOpenId(null)} />
-                              <div className="absolute right-0 bottom-full mb-2 w-40 bg-[var(--card-bg)] border border-[var(--border)] rounded-xl overflow-hidden z-50 shadow-xl">
+                              <div className={`absolute right-0 ${idx === 0 ? 'top-full mt-2' : 'bottom-full mb-2'} w-40 bg-[var(--card-bg)] border border-[var(--border)] rounded-xl overflow-hidden z-50 shadow-xl`}>
                                 {([['all', 'Full Payload', Database], ['users', 'User Data', User], ['tools', 'Tool Configs', Zap]] as [string, string, any][]).map(([scope, label, Icon]) => (
                                   <button key={scope} onClick={() => { handleDownload(backup.id, scope as any); setDownloadMenuOpenId(null); }}
                                     className="w-full flex items-center gap-2.5 px-3 py-2.5 text-[10px] font-bold text-[var(--text)] hover:bg-blue-500/10 transition-all cursor-pointer border-b border-[var(--border)]/40 last:border-0">

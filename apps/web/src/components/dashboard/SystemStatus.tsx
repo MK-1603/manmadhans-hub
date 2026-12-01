@@ -88,26 +88,31 @@ export const SystemStatus = () => {
   const [isSyncing, setIsSyncing] = useState(false);
 
   useEffect(() => {
-    socket.on('system_telemetry', (telemetry: any) => {
+    const onTelemetry = (telemetry: any) => {
       if (telemetry) {
-        setNodes(telemetry.nodes);
-        setLatency(telemetry.latency);
+        setNodes(telemetry.nodes || []);
+        setLatency(telemetry.latency || []);
       }
-    });
+    };
+    const onConnect = () => socket.emit('request_telemetry');
 
-    socket.emit('request_telemetry');
+    socket.on('system_telemetry', onTelemetry);
+    socket.on('connect', onConnect);
+    if (!socket.connected) socket.connect();
+    else socket.emit('request_telemetry');
 
     return () => {
-      socket.off('system_telemetry');
+      socket.off('system_telemetry', onTelemetry);
+      socket.off('connect', onConnect);
     };
   }, []);
 
   const handleSync = () => {
     setIsSyncing(true);
-    socket.emit('trigger_sync');
+    socket.emit('request_telemetry');
     setTimeout(() => {
       setIsSyncing(false);
-    }, 1200);
+    }, 800);
   };
 
   const operationalCount = nodes.filter(n => n.status === 'Operational').length;
@@ -158,9 +163,9 @@ export const SystemStatus = () => {
           {/* Quick stats row */}
           <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-3">
             {[
-              { label: 'Total Nodes', value: nodes.length || '—', icon: <Server size={16} />, color: 'text-[var(--text)]', bg: 'bg-[var(--bg4)]/50 border-[var(--border)]' },
-              { label: 'Operational', value: operationalCount || '—', icon: <CheckCircle2 size={16} />, color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20' },
-              { label: 'Degraded', value: degradedCount || '—', icon: <AlertCircle size={16} />, color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/20' },
+              { label: 'Total Nodes', value: nodes.length > 0 ? nodes.length : '—', icon: <Server size={16} />, color: 'text-[var(--text)]', bg: 'bg-[var(--bg4)]/50 border-[var(--border)]' },
+              { label: 'Operational', value: nodes.length > 0 ? operationalCount : '—', icon: <CheckCircle2 size={16} />, color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20' },
+              { label: 'Degraded', value: nodes.length > 0 ? degradedCount : '—', icon: <AlertCircle size={16} />, color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/20' },
               { label: 'Avg. Load', value: `${avgLoad}%`, icon: <TrendingUp size={16} />, color: 'text-blue-400', bg: 'bg-blue-500/10 border-blue-500/20' },
             ].map((s, i) => (
               <motion.div

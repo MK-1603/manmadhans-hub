@@ -38,58 +38,64 @@ export const SecuritySettings = ({ onTabChange, onBack }: { onTabChange?: (tabId
   const [logs, setLogs] = useState<any[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(true);
 
+  const userIdentitiesRef = React.useRef<{ email: string; username: string }>({ email: '', username: '' });
+
   useEffect(() => {
     let isMounted = true;
 
-    // Fetch user profile
-    const fetchUser = async () => {
+    const fetchAuditLogs = async () => {
       try {
         const token = localStorage.getItem('session_token');
-        if (!token) return;
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
-        if (res.ok && isMounted) {
-          const data = await res.json();
-          setUsername(data.username);
-          setEmail(data.email);
-          setUserEmail(data.email);
-
-          fetchAuditLogs(data.email, data.username);
+        if (!token) {
+          if (isMounted) setLoadingLogs(false);
+          return;
         }
-      } catch (err) { console.error(err); }
-      finally { if (isMounted) setLoading(false); }
-    };
-
-    const fetchAuditLogs = async (userEmail: string, userName: string) => {
-      try {
-        const token = localStorage.getItem('session_token');
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/admin/audit-logs`, { headers: { 'Authorization': `Bearer ${token}` } });
+        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/auth/audit-logs`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
         if (res.ok && isMounted) {
           const data = await res.json();
-          if (Array.isArray(data)) {
-            const lowerUserEmail = userEmail ? userEmail.toLowerCase() : '';
-            const lowerUserName = userName ? userName.toLowerCase() : '';
-            const userEmailPrefix = lowerUserEmail ? lowerUserEmail.split('@')[0] : '';
-
-            const personalLogs = data.filter(e => {
-              if (!e.admin) return false;
-              const adminLower = e.admin.toLowerCase();
-              return adminLower === lowerUserEmail || adminLower === lowerUserName || adminLower === userEmailPrefix;
-            });
-            setLogs(personalLogs);
-          }
+          if (Array.isArray(data)) setLogs(data);
         }
       } catch (err) { console.error(err); }
       finally { if (isMounted) setLoadingLogs(false); }
     };
 
+    const fetchUser = async () => {
+      try {
+        const token = localStorage.getItem('session_token');
+        if (!token) {
+          if (isMounted) setLoadingLogs(false);
+          return;
+        }
+        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/auth/me`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok && isMounted) {
+          const data = await res.json();
+          setUsername(data.username);
+          setEmail(data.email);
+          setUserEmail(data.email);
+          userIdentitiesRef.current = { email: data.email || '', username: data.username || '' };
+          fetchAuditLogs();
+        } else if (isMounted) {
+          setLoadingLogs(false);
+        }
+      } catch (err) {
+        console.error(err);
+        if (isMounted) setLoadingLogs(false);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
     fetchUser();
 
     const handleAuditUpdate = (e: any) => {
-      if (!isMounted) return;
-      if (!e.admin) return;
+      if (!isMounted || !e.admin) return;
       const adminLower = e.admin.toLowerCase();
-      const lowerEmail = email ? email.toLowerCase() : '';
-      const lowerUser = username ? username.toLowerCase() : '';
+      const lowerEmail = userIdentitiesRef.current.email.toLowerCase();
+      const lowerUser = userIdentitiesRef.current.username.toLowerCase();
       const prefix = lowerEmail ? lowerEmail.split('@')[0] : '';
       if (adminLower === lowerEmail || adminLower === lowerUser || adminLower === prefix) {
         setLogs(prev => [e, ...prev]);
@@ -101,7 +107,7 @@ export const SecuritySettings = ({ onTabChange, onBack }: { onTabChange?: (tabId
       isMounted = false;
       socket.off('audit_log_update', handleAuditUpdate);
     };
-  }, [email, username]);
+  }, []);
 
   useEffect(() => {
     let displayName = 'Anonymous';
@@ -172,8 +178,11 @@ export const SecuritySettings = ({ onTabChange, onBack }: { onTabChange?: (tabId
         body: JSON.stringify({ username, email })
       });
       if (res.ok) {
+        const data = await res.json();
+        if (data.token) localStorage.setItem('session_token', data.token);
         showToast("Profile credentials synchronized.", "success");
         setUserEmail(email);
+        userIdentitiesRef.current = { email, username };
         localStorage.setItem("user_name", username);
         window.dispatchEvent(new Event('storage'));
       } else {
@@ -198,6 +207,8 @@ export const SecuritySettings = ({ onTabChange, onBack }: { onTabChange?: (tabId
         body: JSON.stringify({ email: userEmail, oldPasskey: currentPassword, newPasskey: newPassword })
       });
       if (res.ok) {
+        const data = await res.json();
+        if (data.token) localStorage.setItem('session_token', data.token);
         showToast("Access passkey synchronized successfully!", "success");
         setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
         socket.emit('password_changed');
@@ -277,7 +288,7 @@ export const SecuritySettings = ({ onTabChange, onBack }: { onTabChange?: (tabId
               </div>
             </div>
             <div className="pt-3">
-              <button type="submit" disabled={savingProfile} className="w-full h-11 rounded-xl bg-[var(--neon)] text-white text-[11px] font-black uppercase tracking-widest cursor-pointer disabled:opacity-50 transition-all flex items-center justify-center gap-2 hover:shadow-md">
+              <button type="submit" disabled={savingProfile} className="w-full h-11 rounded-xl bg-[var(--neon)] text-black text-[11px] font-black uppercase tracking-widest cursor-pointer disabled:opacity-50 transition-all flex items-center justify-center gap-2 hover:shadow-md">
                 {savingProfile ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />} {savingProfile ? 'Saving...' : 'Save Profile'}
               </button>
             </div>

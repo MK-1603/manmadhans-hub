@@ -64,7 +64,7 @@ const InviteForm = ({ onClose }: { onClose: () => void }) => {
   const { showToast } = useToast();
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
-  const [role, setRole] = useState('Member');
+  const [role, setRole] = useState('member');
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState('');
   const [copied, setCopied] = useState(false);
@@ -309,9 +309,10 @@ export const IdentityManagement = ({ onInviteClick }: { onInviteClick?: () => vo
   useEffect(() => {
     fetchIdentities();
     if (!socket.connected) socket.connect();
-    socket.on('identities_update', (d: any[]) => setIdentities(d));
     socket.on('refresh_matrix', fetchIdentities);
-    return () => { socket.off('identities_update'); socket.off('refresh_matrix'); };
+    return () => {
+      socket.off('refresh_matrix', fetchIdentities);
+    };
   }, []);
 
   const stats = useMemo(() => ({
@@ -326,7 +327,7 @@ export const IdentityManagement = ({ onInviteClick }: { onInviteClick?: () => vo
     const mQ = (e.name || '').toLowerCase().includes(q) || (e.email || '').toLowerCase().includes(q);
     const mF = activeFilter === 'All'
       || (e.role && e.role.toLowerCase() === activeFilter.toLowerCase())
-      || (e.status && e.status.toLowerCase() === activeFilter.toLowerCase());
+      || (activeFilter === 'Inactive' ? e.status !== 'Active' : (e.status && e.status.toLowerCase() === activeFilter.toLowerCase()));
     return mQ && mF;
   });
 

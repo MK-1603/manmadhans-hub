@@ -115,7 +115,7 @@ export default function DesktopBootingScreen({ onComplete }: { onComplete?: () =
       <div className="desktop-boot-container">
         <div className="desktop-logo-wrapper">
           <Image
-            src="/playstore.png"
+            src="/logo.png"
             alt="Booting Logo"
             fill
             priority

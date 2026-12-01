@@ -193,7 +193,7 @@ export default function GuidePage() {
           </p>
 
           <div className="p-4 rounded-xl bg-bg-tertiary border border-border-default font-mono text-xs text-text-secondary space-y-1">
-            <div className="text-accent">// Example Pipeline JSON</div>
+            <div className="text-accent">{"// Example Pipeline JSON"}</div>
             <div>{"{"}</div>
             <div className="pl-4">"step_1": "chatgpt_output",</div>
             <div className="pl-4">"pipe_to": "elevenlabs_tts_input",</div>

@@ -102,7 +102,7 @@ export default function MobileBootingScreen({ onComplete }: { onComplete?: () =>
       <div className="mobile-boot-container">
         <div className="mobile-logo-wrapper">
           <Image
-            src="/playstore.png"
+            src="/logo.png"
             alt="Booting Logo"
             fill
             priority

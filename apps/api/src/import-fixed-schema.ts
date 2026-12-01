@@ -1,54 +1,44 @@
 import pg from 'pg';
 import fs from 'fs';
-import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import './config/env.js';
 
-dotenv.config();
-
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { Pool } = pg;
+const requiresSsl = Boolean(process.env.DATABASE_URL?.includes('sslmode=') || process.env.DATABASE_URL?.includes('neon.tech'));
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: requiresSsl ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' } : false,
 });
 
 async function run() {
   try {
     console.log('=== STARTING FIXED SCHEMA IMPORT ===');
-
-    // 1. Add missing columns
-    console.log('Adding sub_category and micro_category columns to ai_tools...');
     await pool.query(`ALTER TABLE ai_tools ADD COLUMN IF NOT EXISTS sub_category VARCHAR(255);`);
     await pool.query(`ALTER TABLE ai_tools ADD COLUMN IF NOT EXISTS micro_category VARCHAR(255);`);
-    console.log('Columns ensured.');
+    await pool.query(`ALTER TABLE user_tools ADD COLUMN IF NOT EXISTS sub_category VARCHAR(255);`);
+    await pool.query(`ALTER TABLE user_tools ADD COLUMN IF NOT EXISTS micro_category VARCHAR(255);`);
 
-    // 2. Read the fixed JSON
-    const jsonPath = "d:\\manmadhans-hub\\AI_Tools_Schema_Fixed.json";
-    console.log(`Reading from ${jsonPath}...`);
+    const jsonPath = process.env.TOOLS_SEED_PATH || path.resolve(__dirname, '../../../AI_Tools_Schema_Fixed.json');
+    if (!fs.existsSync(jsonPath)) {
+      throw new Error(`Seed JSON not found at ${jsonPath}`);
+    }
+
     const toolsData = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     console.log(`Loaded ${toolsData.length} tools.`);
 
-    // 3. Extract unique categories
-    const categoriesMap = new Map();
+    const categoriesMap = new Map<string, { id: string; name: string }>();
     for (const tool of toolsData) {
-      if (tool.category_id && tool.category_name) {
-        if (!categoriesMap.has(tool.category_id)) {
-          categoriesMap.set(tool.category_id, {
-            id: tool.category_id,
-            name: tool.category_name
-          });
-        }
+      if (tool.category_id && tool.category_name && !categoriesMap.has(tool.category_id)) {
+        categoriesMap.set(tool.category_id, { id: tool.category_id, name: tool.category_name });
       }
     }
-    const categoriesList = Array.from(categoriesMap.values());
-    console.log(`Extracted ${categoriesList.length} unique categories.`);
 
-    // 4. Truncate tables
-    console.log('Truncating tables...');
     await pool.query('TRUNCATE TABLE ai_tools RESTART IDENTITY CASCADE;');
     await pool.query('TRUNCATE TABLE categories RESTART IDENTITY CASCADE;');
 
-    // 5. Insert categories
-    console.log('Inserting categories...');
-    for (const cat of categoriesList) {
+    for (const cat of categoriesMap.values()) {
       await pool.query(
         `INSERT INTO categories (id, name, description, icon) 
          VALUES ($1, $2, $3, $4) 
@@ -57,12 +47,10 @@ async function run() {
       );
     }
 
-    // 6. Insert tools in chunks
-    console.log('Inserting tools...');
     const columns = [
       'name', 'slug', 'short_description', 'description', 'use_case',
       'key_features', 'search_keywords', 'url', 'logo_url',
-      'category_id', 'category_name', 'category_icon', 
+      'category_id', 'category_name', 'category_icon',
       'sub_category', 'micro_category',
       'pricing_model', 'pricing_details',
       'developer_name', 'model_version', 'platform_type', 'launch_date',
@@ -72,16 +60,15 @@ async function run() {
     const chunkSize = 100;
     for (let index = 0; index < toolsData.length; index += chunkSize) {
       const chunk = toolsData.slice(index, index + chunkSize);
-      const valueRows = [];
-      const values = [];
+      const valueRows: string[] = [];
+      const values: any[] = [];
       let paramIndex = 1;
 
       for (const tool of chunk) {
-        const platformType = Array.isArray(tool.platform_support) 
-          ? tool.platform_support.join(', ') 
-          : (tool.platform_support || 'Web');
+        const platformType = Array.isArray(tool.platform_support)
+          ? tool.platform_support.join(', ')
+          : tool.platform_support || 'Web';
 
-        const rowParams = [];
         const rowValues = [
           tool.name || 'Unnamed Tool',
           tool.slug || '',
@@ -90,17 +77,17 @@ async function run() {
           tool.use_case || '',
           JSON.stringify(tool.key_features || []),
           JSON.stringify(tool.search_keywords || []),
-          tool.website_url || '',
+          tool.website_url || tool.url || '',
           tool.logo_url || null,
           tool.category_id || '',
           tool.category_name || '',
-          '📦', // category_icon
+          '📦',
           tool.sub_category || '',
           tool.micro_category || '',
-          tool.pricing_type || 'Free',
+          tool.pricing_type || tool.pricing_model || 'Free',
           tool.pricing_details || 'Free',
           tool.developer_name || '',
-          tool.ai_model_used || '',
+          tool.ai_model_used || tool.model_version || '',
           platformType,
           tool.launch_date || '',
           tool.tool_status || 'active',
@@ -108,25 +95,24 @@ async function run() {
           JSON.stringify(tool.integrations || []),
           parseFloat(tool.rating) || 4.5,
           JSON.stringify(tool.tags || []),
-          'fixed_schema'
+          'fixed_schema',
         ];
 
-        for (let i = 0; i < rowValues.length; i++) {
+        const rowParams: string[] = [];
+        for (const v of rowValues) {
           rowParams.push(`$${paramIndex++}`);
-          values.push(rowValues[i]);
+          values.push(v);
         }
-        
         valueRows.push(`(${rowParams.join(', ')})`);
       }
 
-      const queryText = `INSERT INTO ai_tools (${columns.join(', ')}) VALUES ${valueRows.join(', ')}`;
-      await pool.query(queryText, values);
-      console.log(`Inserted tools ${index} to ${index + chunk.length - 1}`);
+      await pool.query(`INSERT INTO ai_tools (${columns.join(', ')}) VALUES ${valueRows.join(', ')}`, values);
     }
 
     console.log('=== SEEDING COMPLETED SUCCESSFULLY ===');
   } catch (err) {
     console.error('ERROR during import:', err);
+    process.exitCode = 1;
   } finally {
     await pool.end();
   }

@@ -10,7 +10,7 @@ const API_CACHE = `hub-api-${CACHE_VERSION}`;
 const SHELL_ASSETS = [
   '/',
   '/dashboard',
-  '/manifest.json',
+  '/manifest.webmanifest',
   '/favicon.ico',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
@@ -57,8 +57,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API requests: Network-first, fall back to cache
+  // Skip authenticated API requests from shared cache to prevent cross-user leakage
   if (url.pathname.startsWith('/api/')) {
+    if (request.headers.has('Authorization')) {
+      return;
+    }
     event.respondWith(networkFirstWithCache(request, API_CACHE));
     return;
   }

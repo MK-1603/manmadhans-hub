@@ -152,7 +152,7 @@ const ToastItem = ({
           >
             {toast.title ?? cfg.label}
           </p>
-          <p className="text-[11px] font-semibold text-[var(--text)] leading-snug">
+          <p className="text-[11px] font-semibold text-slate-100 leading-snug">
             {toast.message}
           </p>
         </div>

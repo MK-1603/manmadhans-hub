@@ -4,35 +4,23 @@ import adminRouter from './admin.js';
 import toolsRouter from './tools.js';
 import userToolsRouter from './user-tools.js';
 import categoriesRouter from './categories.js';
+import compareRouter from './compare.js';
+import pushRouter from './push.js';
+import workspaceRouter from './workspace.js';
+
 const router = Router();
 
-// Authentication Subsystem
 router.use('/auth', authRouter);
-
-// Governance Subsystem
 router.use('/admin', adminRouter);
-
-// Neural Catalog Subsystem
 router.use('/tools', toolsRouter);
-
-// User Contribution Catalog Subsystem
 router.use('/user-tools', userToolsRouter);
-
-// Taxonomy Subsystem
 router.use('/categories', categoriesRouter);
-
-// Global Compare Engine
-import compareRouter from './compare.js';
 router.use('/engine/compare', compareRouter);
-
-// Web Push Notifications
-import pushRouter from './push.js';
 router.use('/push', pushRouter);
+router.use('/workspace', workspaceRouter);
 
-
-// Example Route
-router.get('/', (req, res) => {
-  res.json({ message: 'Welcome to Manmadhan Hub API v1' });
+router.get('/', (_req, res) => {
+  res.json({ message: 'Welcome to ManMadhan Hub API v1' });
 });
 
 export default router;

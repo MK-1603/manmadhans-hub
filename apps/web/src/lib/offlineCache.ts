@@ -13,11 +13,9 @@ const STORES = {
   auth: 'auth',
 } as const;
 
-// ── Open DB ───────────────────────────────────────────────
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-
     req.onupgradeneeded = (e) => {
       const db = (e.target as IDBOpenDBRequest).result;
       Object.values(STORES).forEach((storeName) => {
@@ -26,13 +24,11 @@ function openDB(): Promise<IDBDatabase> {
         }
       });
     };
-
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-// ── Generic get/set ───────────────────────────────────────
 async function idbSet(store: string, key: string, value: unknown): Promise<void> {
   try {
     const db = await openDB();
@@ -43,7 +39,6 @@ async function idbSet(store: string, key: string, value: unknown): Promise<void>
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    // Fallback to localStorage
     try {
       localStorage.setItem(`idb_fallback_${store}_${key}`, JSON.stringify({ value, updatedAt: Date.now() }));
     } catch { /* storage full */ }
@@ -60,7 +55,6 @@ async function idbGet<T>(store: string, key: string): Promise<T | null> {
       req.onerror = () => reject(req.error);
     });
   } catch {
-    // Fallback to localStorage
     try {
       const raw = localStorage.getItem(`idb_fallback_${store}_${key}`);
       if (raw) return JSON.parse(raw).value as T;
@@ -69,7 +63,6 @@ async function idbGet<T>(store: string, key: string): Promise<T | null> {
   }
 }
 
-// ── Tools ─────────────────────────────────────────────────
 export async function cacheTools(tools: unknown[]): Promise<void> {
   await idbSet(STORES.tools, 'all', tools);
 }
@@ -78,7 +71,6 @@ export async function getCachedTools(): Promise<unknown[] | null> {
   return idbGet<unknown[]>(STORES.tools, 'all');
 }
 
-// ── Categories ────────────────────────────────────────────
 export async function cacheCategories(categories: unknown[]): Promise<void> {
   await idbSet(STORES.categories, 'all', categories);
 }
@@ -87,10 +79,9 @@ export async function getCachedCategories(): Promise<unknown[] | null> {
   return idbGet<unknown[]>(STORES.categories, 'all');
 }
 
-// ── Auth (offline login) ──────────────────────────────────
 export interface OfflineAuthRecord {
   email: string;
-  /** SHA-256 hash of the passkey — never store plaintext */
+  salt: string;
   passkeyHash: string;
   token: string;
   user: {
@@ -103,6 +94,40 @@ export interface OfflineAuthRecord {
   cachedAt: number;
 }
 
+async function deriveSaltedHash(passkey: string, saltHex: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', encoder.encode(passkey), 'PBKDF2', false, ['deriveBits']);
+  const saltBytes = new Uint8Array(saltHex.match(/.{2}/g)?.map((h) => parseInt(h, 16)) || []);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return Array.from(new Uint8Array(bits))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function createOfflineAuthRecord(
+  email: string,
+  passkey: string,
+  token: string,
+  user: OfflineAuthRecord['user']
+): Promise<OfflineAuthRecord> {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const salt = Array.from(saltBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const passkeyHash = await deriveSaltedHash(passkey, salt);
+  return { email: email.toLowerCase(), salt, passkeyHash, token, user, cachedAt: Date.now() };
+}
+
+export async function verifyOfflinePasskey(passkey: string, record: OfflineAuthRecord): Promise<boolean> {
+  if (!record.salt || !record.passkeyHash) return false;
+  const candidate = await deriveSaltedHash(passkey, record.salt);
+  return candidate === record.passkeyHash;
+}
+
 export async function cacheAuthRecord(record: OfflineAuthRecord): Promise<void> {
   await idbSet(STORES.auth, record.email.toLowerCase(), record);
 }
@@ -111,16 +136,6 @@ export async function getOfflineAuthRecord(email: string): Promise<OfflineAuthRe
   return idbGet<OfflineAuthRecord>(STORES.auth, email.toLowerCase());
 }
 
-/** SHA-256 hash a string using Web Crypto API */
-export async function sha256(text: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(text);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-// ── Network status helpers ────────────────────────────────
 export function isOnline(): boolean {
   return typeof navigator !== 'undefined' ? navigator.onLine : true;
 }

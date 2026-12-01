@@ -131,7 +131,7 @@ export const InvitationCenter = ({ onBack }: { onBack?: () => void }) => {
   const { showToast } = useToast();
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
-  const [role, setRole] = useState('Member');
+  const [role, setRole] = useState('member');
   const [expiry, setExpiry] = useState('7d');
   const [generatedLink, setGeneratedLink] = useState('');
   const [copied, setCopied] = useState(false);
@@ -142,8 +142,8 @@ export const InvitationCenter = ({ onBack }: { onBack?: () => void }) => {
   const [deleteConfirmUser, setDeleteConfirmUser] = useState<{ id: string, name: string } | null>(null);
 
   const roleOptions = [
-    { value: 'Member', label: 'User Level Access', description: 'Standard platform features and custom tools directory access' },
-    { value: 'Owner', label: 'Admin Level Access', description: 'Full administrative panel clearance, catalog managers, system status metrics' }
+    { value: 'member', label: 'User Level Access', description: 'Standard platform features and custom tools directory access' },
+    { value: 'owner', label: 'Admin Level Access', description: 'Full administrative panel clearance, catalog managers, system status metrics' }
   ];
 
   const expiryOptions = [
@@ -209,7 +209,7 @@ export const InvitationCenter = ({ onBack }: { onBack?: () => void }) => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('session_token')}`
         },
-        body: JSON.stringify({ email, username, role })
+        body: JSON.stringify({ email, username, role, expiry })
       });
       
       const data = await response.json();
@@ -501,7 +501,7 @@ export const InvitationCenter = ({ onBack }: { onBack?: () => void }) => {
                           <span className="text-[10px] font-bold text-[var(--text)] uppercase tracking-widest font-mono">Vector Signature Data</span>
                           <div className="flex gap-2">
                             <motion.button 
-                              onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(generatedLink)}`, '_blank')}
+                              onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(generatedLink)}`, '_blank', 'noopener,noreferrer')}
                               whileHover={{ scale: 1.05 }}
                               whileTap={{ scale: 0.95 }}
                               className="p-2 rounded-[10px] border border-[var(--border)] bg-[var(--card-bg)] hover:border-[var(--neon)] hover:text-[var(--neon)] transition-all text-[var(--muted)] cursor-pointer"
@@ -539,7 +539,7 @@ export const InvitationCenter = ({ onBack }: { onBack?: () => void }) => {
 
                     <div className="pt-4 border-t border-[var(--border)]/50">
                       <motion.button 
-                        onClick={() => { setGeneratedLink(''); setEmail(''); }}
+                        onClick={() => { setGeneratedLink(''); setEmail(''); setUsername(''); }}
                         whileHover={{ scale: 1.01 }}
                         whileTap={{ scale: 0.98 }}
                         className="w-full h-11 bg-[var(--input-bg)] border border-[var(--border)] hover:border-[var(--neon)] text-[var(--text)] rounded-[13px] text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"

@@ -34,8 +34,9 @@ export const AuditLog = () => {
     fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/admin/audit-logs`, {
       headers: { 'Authorization': `Bearer ${localStorage.getItem('session_token')}` }
     }).then(r => r.json()).then(d => { if (Array.isArray(d)) setEvents(d); }).catch(console.error);
-    socket.on('audit_log_update', (e: any) => setEvents(p => [e, ...p]));
-    return () => { socket.off('audit_log_update'); };
+    const onAuditUpdate = (e: any) => setEvents(p => [e, ...p]);
+    socket.on('audit_log_update', onAuditUpdate);
+    return () => { socket.off('audit_log_update', onAuditUpdate); };
   }, []);
 
   const filtered = events.filter(event => {
@@ -66,7 +67,7 @@ export const AuditLog = () => {
       {/* Detail modal — bottom-sheet on mobile, centered on desktop */}
       <AnimatePresence>
         {selected && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[150] flex items-end md:items-center justify-center p-0 md:p-6">
+          <div role="dialog" aria-modal="true" aria-label="Audit Event Details" className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[150] flex items-end md:items-center justify-center p-0 md:p-6">
             <motion.div
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}

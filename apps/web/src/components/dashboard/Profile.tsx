@@ -66,37 +66,33 @@ export const Profile = ({ onTabChange, onBack }: { onTabChange?: (tabId: string)
     .split(/[-_]/).map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
   useEffect(() => {
-    const pingInterval = setInterval(() => {
-      if (!isPingActive) return;
-      const start = Date.now();
-      socket.volatile.emit('ping', start);
-    }, 2000);
-
-    const onPong = (serverTime: number) => {
-      setFramesReceived(p => p + 1);
+    const measurePing = () => {
+      if (!isPingActive || !socket.connected) return;
+      const start = performance.now();
+      setFramesSent(p => p + 1);
+      socket.emit('ping_heartbeat', () => {
+        const rtt = Math.max(1, Math.round(performance.now() - start));
+        setLastPing(rtt);
+        setPingHistory(prev => [...prev.slice(1), rtt]);
+        setFramesReceived(p => p + 1);
+      });
     };
-    socket.on('pong', onPong);
+    measurePing();
+    const pingInterval = setInterval(measurePing, 2000);
+
+    const onTelemetry = (t: any) => {
+      const apiNode = t?.nodes?.find((n: any) => n.type === 'api');
+      const dbNode = t?.nodes?.find((n: any) => n.type === 'db');
+      if (apiNode?.load !== undefined) setCpuUsage(Number(apiNode.load));
+      if (dbNode?.load !== undefined) setMemoryUsage(Number(dbNode.load));
+    };
+    socket.on('system_telemetry', onTelemetry);
 
     return () => {
-      if (pingInterval) clearInterval(pingInterval);
+      clearInterval(pingInterval);
+      socket.off('system_telemetry', onTelemetry);
     };
   }, [isPingActive]);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setFramesSent(prev => prev + Math.floor(Math.random() * 2));
-      setFramesReceived(prev => prev + Math.floor(Math.random() * 2));
-    }, 3000);
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCpuUsage(prev => Math.max(3, Math.min(22, Math.round(prev + (Math.random() - 0.5) * 4))));
-      setMemoryUsage(prev => Math.max(42, Math.min(58, Number((prev + (Math.random() - 0.5) * 0.6).toFixed(1)))));
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
 
   const chartPath = useMemo(() => {
     const maxVal = Math.max(...pingHistory, 50);

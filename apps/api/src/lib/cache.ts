@@ -15,6 +15,18 @@ export class MicroCache {
     this.cache.set(key, { data, expiry: Date.now() + ttlMs });
   }
 
+  delete(key: string) {
+    this.cache.delete(key);
+  }
+
+  deleteByPrefix(prefix: string) {
+    for (const key of this.cache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.cache.delete(key);
+      }
+    }
+  }
+
   clear() {
     this.cache.clear();
   }

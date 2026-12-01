@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Flag, 
   Search, 
@@ -33,8 +33,30 @@ export const FeatureFlags = () => {
   const [flags, setFlags] = useState(initialFlags);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const toggleFlag = (id: string) => {
-    setFlags(flags.map(f => f.id === id ? { ...f, active: !f.active } : f));
+  useEffect(() => {
+    const token = localStorage.getItem('session_token');
+    if (!token) return;
+    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/workspace/settings/feature_flags`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.value)) setFlags(data.value);
+      })
+      .catch(() => {});
+  }, []);
+
+  const toggleFlag = async (id: string) => {
+    const nextFlags = flags.map(f => f.id === id ? { ...f, active: !f.active } : f);
+    setFlags(nextFlags);
+    const token = localStorage.getItem('session_token');
+    if (token) {
+      fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/workspace/settings/feature_flags`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ value: nextFlags }),
+      }).catch(() => {});
+    }
   };
 
   const filteredFlags = flags.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase()) || f.desc.toLowerCase().includes(searchQuery.toLowerCase()));

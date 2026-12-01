@@ -2,17 +2,12 @@
 
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { useTheme } from 'next-themes';
 
 export default function Background3D() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { resolvedTheme } = useTheme();
 
-  // Keep theme value in ref for animation tick access
-  const themeRef = useRef(resolvedTheme);
-  useEffect(() => {
-    themeRef.current = resolvedTheme;
-  }, [resolvedTheme]);
+  const themeRef = useRef('dark');
+  const applyThemeRef = useRef<((theme?: string) => void) | null>(null);
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -40,7 +35,7 @@ export default function Background3D() {
       return fallback;
     };
 
-    const isDark = themeRef.current === 'dark';
+    const isDark = false;
     const initBg = getHexColor('--bg', isDark ? 0x0b0c10 : 0xfdf7ff);
     const initAccent = getHexColor('--neon', isDark ? 0x10b981 : 0x7c3aed);
     const initBg2 = getHexColor('--bg2', isDark ? 0x14161d : 0xffffff);
@@ -67,8 +62,9 @@ export default function Background3D() {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 256, 256);
     }
+    const spriteTexture = new THREE.CanvasTexture(glowCanvas);
     const spriteMat = new THREE.SpriteMaterial({
-      map: new THREE.CanvasTexture(glowCanvas),
+      map: spriteTexture,
       color: initAccent,
       transparent: true,
       depthWrite: false,
@@ -220,63 +216,62 @@ export default function Background3D() {
       mx = (e.clientX / window.innerWidth - 0.5) * 2;
       my = -(e.clientY / window.innerHeight - 0.5) * 2;
     };
-    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
 
     // --- SCROLL TRACKING ---
     let scrollY = 0;
     const handleScroll = () => {
       scrollY = window.scrollY;
     };
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
 
-    // --- THEME MONITOR EFFECT ---
-    const checkThemeUpdates = setInterval(() => {
-      const isDarkActive = themeRef.current === 'dark';
+    // --- EVENT-DRIVEN THEME UPDATE (replaces 100ms polling) ---
+    const applyThemeColors = (themeVal?: string) => {
+      const isDarkActive = (themeVal ?? themeRef.current) === 'dark';
       const targetColor = getHexColor('--bg', isDarkActive ? 0x0b0c10 : 0xfdf7ff);
       const targetAccent = getHexColor('--neon', isDarkActive ? 0x10b981 : 0x7c3aed);
       const targetBg2 = getHexColor('--bg2', isDarkActive ? 0x14161d : 0xffffff);
-      
-      // Update background and core colors dynamically
+
       renderer.setClearColor(targetColor, 1);
       if (scene.fog) {
         (scene.fog as THREE.FogExp2).color.setHex(targetColor);
       }
       coreMat.color.setHex(targetColor);
 
-      // Dynamic accent colors based on theme
       icoMat.color.setHex(targetAccent);
       r1Mat.color.setHex(targetAccent);
       r2Mat.color.setHex(targetAccent);
       r3Mat.color.setHex(targetAccent);
       particleMat.color.setHex(targetAccent);
       lineMat.color.setHex(targetAccent);
-      
-      // Update glow sprite color & visibility
       spriteMat.color.setHex(targetAccent);
       glowSprite.visible = isDarkActive;
 
-      // Adapt Grid helper colors slightly
       const gridMat = gridHelper.material as THREE.LineBasicMaterial;
       gridMat.color.setHex(targetAccent);
-      
-      // Update floater card background and border colors slightly based on theme
+
       floaters.forEach(f => {
         const floaterMat = f.mesh.material as THREE.MeshBasicMaterial;
         floaterMat.color.setHex(targetBg2);
         floaterMat.opacity = isDarkActive ? 0.55 : 0.8;
-
         const edgeMat = f.line.material as THREE.LineBasicMaterial;
         edgeMat.color.setHex(targetAccent);
       });
-    }, 100);
+    };
+    applyThemeRef.current = applyThemeColors;
+
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     // --- ANIMATE TICK ---
-    let frameId: number;
+    let frameId = 0;
     const tick = () => {
+      if (document.hidden || prefersReducedMotion) {
+        frameId = 0;
+        return;
+      }
       frameId = requestAnimationFrame(tick);
       const time = Date.now() * 0.001;
 
-      // Keep the world centered perfectly in the background
       const offsetX = 0;
       icoMesh.position.x = offsetX;
       coreMesh.position.x = offsetX;
@@ -285,7 +280,6 @@ export default function Background3D() {
       r2.position.x = offsetX;
       r3.position.x = offsetX;
 
-      // Spin central components
       icoMesh.rotation.x = time * 0.07;
       icoMesh.rotation.y = time * 0.11;
       coreMesh.rotation.copy(icoMesh.rotation);
@@ -299,13 +293,11 @@ export default function Background3D() {
       particlePoints.rotation.y = time * 0.015;
       connectionLines.rotation.y = time * 0.015;
 
-      // Float planes
       floaters.forEach((f) => {
         f.mesh.position.y = f.baseHeight + Math.sin(time * f.speed + f.phase) * 2.2;
         f.mesh.rotation.z = Math.sin(time * 0.25 + f.phase) * 0.06;
       });
 
-      // Smooth camera interpolation
       cx += (mx * 9 - cx) * 0.045;
       cy += (my * 5 - cy) * 0.045;
       camera.position.x = cx;
@@ -314,7 +306,18 @@ export default function Background3D() {
 
       renderer.render(scene, camera);
     };
-    tick();
+    if (prefersReducedMotion) {
+      renderer.render(scene, camera);
+    } else {
+      tick();
+    }
+
+    const handleVisibility = () => {
+      if (!document.hidden && !prefersReducedMotion && !frameId) {
+        tick();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     // --- RESIZE HANDLER ---
     const handleResize = () => {
@@ -328,11 +331,12 @@ export default function Background3D() {
 
     // --- CLEANUP ---
     return () => {
-      clearInterval(checkThemeUpdates);
+      applyThemeRef.current = null;
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleResize);
-      cancelAnimationFrame(frameId);
+      if (frameId) cancelAnimationFrame(frameId);
 
       // Dispose resources
       icoGeo.dispose();
@@ -343,11 +347,15 @@ export default function Background3D() {
       particleMat.dispose();
       lineGeo.dispose();
       lineMat.dispose();
+      spriteTexture.dispose();
       spriteMat.dispose();
+      r1.geometry.dispose();
+      r2.geometry.dispose();
+      r3.geometry.dispose();
       r1Mat.dispose();
       r2Mat.dispose();
       r3Mat.dispose();
-      
+
       floaters.forEach(f => {
         f.mesh.geometry.dispose();
         (f.mesh.material as THREE.Material).dispose();

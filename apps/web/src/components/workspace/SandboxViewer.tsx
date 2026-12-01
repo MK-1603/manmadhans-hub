@@ -36,11 +36,16 @@ export function SandboxViewer({ open, url, title, onClose }: SandboxViewerProps)
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const externalUrl = url
-    ? url.startsWith('http')
-      ? url
-      : `https://${url}`
-    : '';
+  const externalUrl = React.useMemo(() => {
+    if (!url) return '';
+    const candidate = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    try {
+      const parsed = new URL(candidate);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : '';
+    } catch {
+      return '';
+    }
+  }, [url]);
 
   const content = (
     <AnimatePresence>
@@ -109,7 +114,7 @@ export function SandboxViewer({ open, url, title, onClose }: SandboxViewerProps)
                 src={proxyUrl}
                 title={title ? `${title} sandbox` : 'Tool sandbox'}
                 className="w-full h-full border-0 bg-white"
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+                sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
                 onLoad={() => setIframeLoading(false)}
               />
             </div>

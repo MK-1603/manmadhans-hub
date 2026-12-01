@@ -51,7 +51,8 @@ const escapeHTML = (str: string | undefined | null) => {
 // ─── Animated Counter ────────────────────────────────────────────────────────
 const AnimatedNumber = ({ value }: { value: string }) => {
   const [display, setDisplay] = useState('0');
-  const num = parseInt(value) || 0;
+  const hasCommas = String(value).includes(',');
+  const num = parseInt(String(value).replace(/,/g, ''), 10) || 0;
 
   useEffect(() => {
     if (num === 0) { setDisplay('0'); return; }
@@ -60,18 +61,22 @@ const AnimatedNumber = ({ value }: { value: string }) => {
     const step = Math.ceil(num / (duration / 16));
     const timer = setInterval(() => {
       start += step;
-      if (start >= num) { setDisplay(String(num)); clearInterval(timer); }
-      else { setDisplay(String(start)); }
+      if (start >= num) {
+        setDisplay(hasCommas ? num.toLocaleString() : String(num));
+        clearInterval(timer);
+      } else {
+        setDisplay(hasCommas ? start.toLocaleString() : String(start));
+      }
     }, 16);
     return () => clearInterval(timer);
-  }, [num]);
+  }, [num, hasCommas]);
 
   return <>{display}</>;
 };
 
 // ─── Mini Spark Line ──────────────────────────────────────────────────────────
 const SparkLine = ({ color = 'var(--neon)' }: { color?: string }) => {
-  const pts = useMemo(() => Array.from({ length: 10 }, () => Math.random() * 30 + 10), []);
+  const pts = useMemo(() => [16, 22, 19, 28, 25, 33, 29, 36, 32, 39], []);
   const max = Math.max(...pts);
   const h = 40;
   const w = 80;
@@ -342,7 +347,7 @@ export const Overview = ({ username, role = 'super-admin', onTabChange }: { user
       setGreeting(h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening');
     };
     update();
-    const t = setInterval(update, 1000);
+    const t = setInterval(update, 30000);
     return () => clearInterval(t);
   }, []);
 
@@ -376,30 +381,38 @@ export const Overview = ({ username, role = 'super-admin', onTabChange }: { user
     socket.emit('request_activities');
     socket.emit('request_telemetry');
 
-    socket.on('stats_update', (data) => {
+    const onStatsUpdate = (data: any) => {
       const newStats = { users: data.totalUsers || '0', tools: data.aiTools || '0', sectors: data.sectors || '0', sessions: data.aiSessions || '0', pending: '0', security: data.securityAlerts || '0' };
       setStats(newStats);
       localStorage.setItem('offline_overview_stats', JSON.stringify(newStats));
-      
+
       if (data.distributions) {
         setDistributions(data.distributions);
         localStorage.setItem('offline_overview_distributions', JSON.stringify(data.distributions));
       }
-    });
-    socket.on('system_telemetry', (data) => {
+    };
+    const onTelemetry = (data: any) => {
       if (data.nodes?.length > 0) {
         const nodes = data.nodes.slice(0, 4).map((n: any) => ({ label: n.name, val: Math.min(Math.max(n.load, 1), 99) }));
         setTelemetryNodes(nodes);
         localStorage.setItem('offline_overview_telemetry', JSON.stringify(nodes));
       }
-    });
-    socket.on('activity_update', (a) => {
+    };
+    const onActivity = (a: any) => {
       setActivities(prev => {
         if (prev.some(x => x.id === a.id)) return prev;
         return [...prev, a].sort((a, b) => b.id - a.id).slice(0, 10);
       });
-    });
-    return () => { socket.off('stats_update'); socket.off('activity_update'); socket.off('system_telemetry'); };
+    };
+
+    socket.on('stats_update', onStatsUpdate);
+    socket.on('system_telemetry', onTelemetry);
+    socket.on('activity_update', onActivity);
+    return () => {
+      socket.off('stats_update', onStatsUpdate);
+      socket.off('activity_update', onActivity);
+      socket.off('system_telemetry', onTelemetry);
+    };
   }, []);
 
   // ── Unified Responsive Layout ──────────────────────────────────────────────────

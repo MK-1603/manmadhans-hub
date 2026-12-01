@@ -139,7 +139,7 @@ export const AddTools = () => {
       return;
     }
 
-    const validTools = data.filter(t => t.name && (t.url || t.website));
+    const validTools = data.filter(t => t.name && (t.url || t.website || t.website_url));
     if (validTools.length === 0) {
       setMessages(prev => [
         ...prev.map(m => m.options ? { ...m, options: undefined } : m),
@@ -345,7 +345,7 @@ export const AddTools = () => {
       else if (step === 'url') {
         let currentUrl = userText.trim();
 
-        const urlPattern = /^(https?:\/\/)?(www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{2,6}\b([-a-zA-Z0-9()@:%_\+.~#?&//=]*)$/;
+        const urlPattern = /^(https?:\/\/)?(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{2,6}\b([-a-zA-Z0-9()@:%_+.~#?&//=]*)$/;
         if (!urlPattern.test(currentUrl)) {
           setMessages(prev => [...prev, { id: Date.now() + Math.random(), sender: 'ai', text: "Please provide a valid, neatly formatted URL (e.g., www.example.com or https://example.com)." }]);
           setIsTyping(false);

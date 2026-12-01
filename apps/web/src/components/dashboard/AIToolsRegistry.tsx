@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useToast } from './ToastContext';
 import { socket } from '../../lib/socket';
+import { safeExternalUrl } from '../../lib/workspaceData';
 
 export interface Tool {
   id: string;
@@ -132,7 +133,7 @@ export const AIToolsRegistry = () => {
     }
   };
 
-  const isAdministrator = currentRole === 'owner' || currentRole === 'owner';
+  const isAdministrator = currentRole === 'owner';
 
   const filteredItems = useMemo(() => {
     return tools.filter(item => {
@@ -266,7 +267,7 @@ export const AIToolsRegistry = () => {
                 <span>CLEARANCE</span>
               </div>
               <div className="flex items-center gap-1 pl-2 pr-1 shrink-0">
-                {['all', 'admin', 'user'].map(filterOpt => (
+                {['all', 'owner', 'member'].map(filterOpt => (
                   <button
                     key={filterOpt}
                     onClick={() => setRoleFilter(filterOpt)}
@@ -403,9 +404,9 @@ export const AIToolsRegistry = () => {
                               <Trash2 size={14} />
                             </button>
                             <a
-                              href={item.url}
+                              href={safeExternalUrl(item.url)}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] border text-[12px] font-extrabold tracking-wide transition-all duration-200 cursor-pointer ${
                                 isAdminItem 
                                   ? 'bg-cyan-500/10 border-cyan-500/25 text-cyan-400 hover:text-black hover:bg-cyan-400 hover:border-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.1)] hover:shadow-[0_0_15px_rgba(6,182,212,0.3)]' 

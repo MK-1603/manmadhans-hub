@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -10,4 +5,131 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+model User {
+  id                 Int       @id @default(autoincrement())
+  email              String    @unique @db.VarChar(255)
+  username           String    @unique @db.VarChar(255)
+  passkey            String
+  role               String    @default("member") @db.VarChar(32)
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  tokenVersion       Int       @default(1) @map("token_version")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("users")
+}
+
+model Category {
+  id          String  @id @db.VarChar(255)
+  name        String  @db.VarChar(255)
+  description String? @default("")
+  icon        String? @default("📦") @db.VarChar(64)
+
+  @@map("categories")
+}
+
+model AiTool {
+  id               Int      @id @default(autoincrement())
+  name             String   @db.VarChar(255)
+  slug             String?  @db.VarChar(255)
+  shortDescription String?  @default("") @map("short_description")
+  description      String?  @default("")
+  useCase          String?  @default("") @map("use_case")
+  keyFeatures      Json?    @default("[]") @map("key_features")
+  searchKeywords   Json?    @default("[]") @map("search_keywords")
+  url              String?  @default("")
+  logoUrl          String?  @map("logo_url")
+  categoryId       String?  @map("category_id") @db.VarChar(255)
+  categoryName     String?  @map("category_name") @db.VarChar(255)
+  categoryIcon     String?  @map("category_icon") @db.VarChar(64)
+  subCategory      String?  @map("sub_category") @db.VarChar(255)
+  microCategory    String?  @map("micro_category") @db.VarChar(255)
+  pricingModel     String?  @default("Free") @map("pricing_model") @db.VarChar(64)
+  pricingDetails   String?  @default("Free") @map("pricing_details")
+  developerName    String?  @map("developer_name") @db.VarChar(255)
+  modelVersion     String?  @map("model_version") @db.VarChar(255)
+  platformType     String?  @default("Web") @map("platform_type") @db.VarChar(255)
+  launchDate       String?  @map("launch_date") @db.VarChar(64)
+  toolStatus       String?  @default("active") @map("tool_status") @db.VarChar(64)
+  isFeatured       Boolean? @default(false) @map("is_featured")
+  integrations     Json?    @default("[]")
+  rating           Decimal? @default(4.5)
+  tags             Json?    @default("[]")
+  source           String?  @default("manual") @db.VarChar(64)
+  isActive         Boolean? @default(true) @map("is_active")
+  isArchived       Boolean? @default(false) @map("is_archived")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("ai_tools")
+}
+
+model UserTool {
+  id               Int      @id @default(autoincrement())
+  createdBy        Int?     @map("created_by")
+  name             String   @db.VarChar(255)
+  slug             String?  @db.VarChar(255)
+  shortDescription String?  @default("") @map("short_description")
+  description      String?  @default("")
+  useCase          String?  @default("") @map("use_case")
+  keyFeatures      Json?    @default("[]") @map("key_features")
+  searchKeywords   Json?    @default("[]") @map("search_keywords")
+  url              String?  @default("")
+  logoUrl          String?  @map("logo_url")
+  categoryId       String?  @map("category_id") @db.VarChar(255)
+  categoryName     String?  @map("category_name") @db.VarChar(255)
+  categoryIcon     String?  @map("category_icon") @db.VarChar(64)
+  subCategory      String?  @map("sub_category") @db.VarChar(255)
+  microCategory    String?  @map("micro_category") @db.VarChar(255)
+  pricingModel     String?  @default("Free") @map("pricing_model") @db.VarChar(64)
+  pricingDetails   String?  @default("Free") @map("pricing_details")
+  developerName    String?  @map("developer_name") @db.VarChar(255)
+  modelVersion     String?  @map("model_version") @db.VarChar(255)
+  platformType     String?  @default("Web") @map("platform_type") @db.VarChar(255)
+  launchDate       String?  @map("launch_date") @db.VarChar(64)
+  toolStatus       String?  @default("pending") @map("tool_status") @db.VarChar(64)
+  isFeatured       Boolean? @default(false) @map("is_featured")
+  integrations     Json?    @default("[]")
+  rating           Decimal? @default(4.5)
+  tags             Json?    @default("[]")
+  source           String?  @default("user") @db.VarChar(64)
+  isActive         Boolean? @default(true) @map("is_active")
+  isArchived       Boolean? @default(false) @map("is_archived")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("user_tools")
+}
+
+model SecurityLog {
+  id        Int      @id @default(autoincrement())
+  event     String
+  severity  String   @db.VarChar(50)
+  source    String
+  userName  String   @map("user_name") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("security_logs")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  adminName String   @map("admin_name") @db.VarChar(255)
+  action    String
+  target    String   @db.VarChar(255)
+  details   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("audit_logs")
+}
+
+model SystemSnapshot {
+  id        Int      @id @default(autoincrement())
+  backupId  String   @unique @map("backup_id") @db.VarChar(50)
+  type      String?  @default("Full System") @db.VarChar(50)
+  size      String?  @default("1.2 MB") @db.VarChar(50)
+  status    String?  @default("Completed") @db.VarChar(50)
+  payload   Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("system_snapshots")
 }

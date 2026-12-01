@@ -1,30 +1,13 @@
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { query } from '../lib/db.js';
-import dotenv from 'dotenv';
-
-dotenv.config();
+import { getApiUrl } from './env.js';
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
-// Fallback to localhost if not specified, since callback needs to be fully qualified
-const API_URL_RAW = process.env.API_URL || 'http://localhost:4000';
+const API_URL = getApiUrl();
 
-const normalizeLoopbackHost = (urlValue: string) => {
-  try {
-    const parsed = new URL(urlValue);
-    if (parsed.hostname === '127.0.0.1') {
-      parsed.hostname = 'localhost';
-    }
-    return parsed.toString().replace(/\/$/, '');
-  } catch {
-    return urlValue.replace(/\/$/, '');
-  }
-};
-
-const API_URL = normalizeLoopbackHost(API_URL_RAW);
-
-if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
+if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && API_URL) {
   passport.use(
     new GoogleStrategy(
       {
@@ -32,16 +15,15 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
         clientSecret: GOOGLE_CLIENT_SECRET,
         callbackURL: `${API_URL}/api/v1/auth/google/callback`,
       },
-      async (accessToken, refreshToken, profile, done) => {
+      async (_accessToken, _refreshToken, profile, done) => {
         try {
-          const email = profile.emails?.[0]?.value;
+          const email = profile.emails?.[0]?.value?.trim().toLowerCase();
           if (!email) {
             return done(null, false, { message: 'No email found in Google profile' });
           }
 
-          // Check if user is pre-authorized
           const result = await query(
-            'SELECT id, email, username, role, must_change_password FROM users WHERE email = $1',
+            'SELECT id, email, username, role, must_change_password, COALESCE(token_version, 1) AS token_version FROM users WHERE LOWER(email) = $1',
             [email]
           );
 
@@ -51,15 +33,13 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
 
           return done(null, result.rows[0]);
         } catch (err) {
-          return done(err);
+          return done(err as Error);
         }
       }
     )
   );
 }
 
-// Passport serialization is required even if sessions are disabled in requests,
-// as passport might call it internally or if session-less config is skipped.
 passport.serializeUser((user: any, done) => {
   done(null, user.id);
 });

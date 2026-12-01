@@ -1,0 +1,32 @@
+# Git Baseline Evidence
+Captured: 2026-12-01 (Read-Only Audit Phase)
+Repository: https://github.com/MK-1603/manmadhans-hub
+Active Branch: main
+Baseline Commit SHA: 064051fb23e8aedf335d4f43d111db1206d9fabf
+
+## Recent Commits
+064051f feat: updated schema paths, improved ToolDetails UI layout, and fixed ManMadhan capitalization
+c4f93ad Move toast to top-right and make it compact — smaller size, slide-from-top animation
+aa29d5a Redesign profile dropdown with square icon boxes and cleaner layout
+35ab1ed Compact redesign of Security & Privacy section — smaller header, tighter grid layout, reduced spacing
+30a1c0d Redesign profile dropdown with wider layout and solid box format
+6ef4b75 Make Auto-Lock Timeout dropdown scrollable and compact
+140ed72 Enhance AI tools mobile layout and fix App Settings dropdown clipping
+72ecd97 Redesign user profile dropdown and optimize offline PWA layout
+4278b4c Fix UI alignments, active sessions display, dropdown clipping, and SW registration
+aec3b51 feat: redesign Security & Privacy app lock UI
+26ee982 chore: update launch date and website url
+d8c9d28 feat: redesign mobile view for notepad widget
+680c569 fix: update layout metadata, favicon size, and spelling
+ddc8ec4 fix: redesign system notes mobile view
+5879fc1 update seed owner email
+
+## Remote Dependabot Branches Observed
+- remotes/origin/dependabot/npm_and_yarn/apps/web/next-16.4.5 (16.2.6 -> 16.4.5)
+- remotes/origin/dependabot/npm_and_yarn/fast-uri-3.1.9 (3.1.2 -> 3.1.9)
+- remotes/origin/dependabot/npm_and_yarn/hono-4.13.21 (4.12.22 -> 4.13.21)
+- remotes/origin/dependabot/npm_and_yarn/modelcontextprotocol/sdk-1.32.2 (1.29.0 -> 1.32.2)
+- remotes/origin/dependabot/npm_and_yarn/multi-0978eced99 (zod 4.4.3 -> 4.6.7, shadcn 4.10.0 -> 4.23.0)
+- remotes/origin/dependabot/npm_and_yarn/multi-ad9b34e941 (body-parser 1.20.5 -> 1.20.9, 2.2.2 -> 2.4.0)
+- remotes/origin/dependabot/npm_and_yarn/multi-bbf9670a95 (qs 6.15.2 -> 6.16.2, express 4.22.2 -> 4.22.3)
+- remotes/origin/dependabot/npm_and_yarn/postcss-selector-parser-7.2.1 (7.1.1 -> 7.2.1)

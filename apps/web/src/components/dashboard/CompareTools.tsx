@@ -20,15 +20,13 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { socket } from '@/lib/socket';
 
-const escapeHTML = (str: string | undefined | null) => {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-};
+interface VerdictData {
+  comparedNames: string[];
+  taxonomy: string;
+  leader: { name: string; rating: string; pricing: string };
+  runnerUp: { name: string; rating: string; pricing: string };
+  third?: { name: string; rating: string; pricing: string } | null;
+}
 
 interface Tool {
   id: string | number;
@@ -49,7 +47,8 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
   const [allTools, setAllTools] = useState<Tool[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
-  const [aiVerdict, setAiVerdict] = useState<string | null>(null);
+  const [aiVerdict, setAiVerdict] = useState<VerdictData | null>(null);
+  const [verdictError, setVerdictError] = useState<string | null>(null);
   const [generatingVerdict, setGeneratingVerdict] = useState(false);
   const [renderLimit, setRenderLimit] = useState(30);
   const [showLeaveWarning, setShowLeaveWarning] = useState(false);
@@ -66,11 +65,10 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
 
   const hasActiveWork = compareList.some(t => t !== null) || aiVerdict !== null;
 
-  // Fetch tools for selection list
   const fetchAllTools = async (search = '') => {
     setLoading(true);
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/tools?all=true&search=${search}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/tools?all=true&search=${encodeURIComponent(search)}`, {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('session_token')}`
         }
@@ -87,8 +85,11 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
   };
 
   useEffect(() => {
-    fetchAllTools(searchQuery);
-    setRenderLimit(30);
+    const timer = window.setTimeout(() => {
+      fetchAllTools(searchQuery);
+      setRenderLimit(30);
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
   useEffect(() => {
@@ -169,41 +170,18 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
     const onVerdictTriggered = () => {
       setGeneratingVerdict(true);
       setAiVerdict(null);
+      setVerdictError(null);
     };
 
-    const onVerdictCompleted = (data: { verdictHTML: string }) => {
-      setAiVerdict(data.verdictHTML);
+    const onVerdictCompleted = (data: { verdictData?: VerdictData }) => {
+      if (data?.verdictData && typeof data.verdictData === 'object') {
+        setAiVerdict(data.verdictData);
+      }
       setGeneratingVerdict(false);
     };
 
     const onRefreshMatrix = async () => {
-      // Re-fetch selections list
       fetchAllTools(searchQuery);
-      
-      // Refresh compared tools' properties in real time
-      setCompareList(prev => {
-        const refreshed = [...prev];
-        const fetchPromises = refreshed.map(async (tool, idx) => {
-          if (!tool || String(tool.id).startsWith('mock-')) return;
-          try {
-            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/tools/${tool.id}`, {
-              headers: {
-                'Authorization': `Bearer ${localStorage.getItem('session_token')}`
-              }
-            });
-            if (res.ok) {
-              const freshTool = await res.json();
-              refreshed[idx] = freshTool;
-            }
-          } catch (e) {
-            console.error(`Failed to refresh tool ${tool.id}`, e);
-          }
-        });
-        Promise.all(fetchPromises).then(() => {
-          setCompareList(refreshed);
-        });
-        return prev;
-      });
     };
 
     socket.on('compare_slot_changed', onSlotChanged);
@@ -218,7 +196,7 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
       socket.off('compare_verdict_completed', onVerdictCompleted);
       socket.off('refresh_matrix', onRefreshMatrix);
     };
-  }, [isSyncMode, searchQuery]);
+  }, [isSyncMode]);
 
   const handleOpenSelector = (slotIndex: number) => {
     setActiveSlot(slotIndex);
@@ -316,15 +294,14 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
 
     setGeneratingVerdict(true);
     setAiVerdict(null);
+    setVerdictError(null);
 
     if (isSyncMode) {
       socket.emit('compare_verdict_triggered', { roomName });
     }
 
     try {
-      // Filter out mock IDs (from presets if they aren't in DB)
       const toolIds = activeTools.map(t => t.id).filter(id => !String(id).startsWith('mock-'));
-      
       if (toolIds.length < 2) {
         throw new Error("Global engine requires at least 2 real database tools. Please select tools from the search list rather than mock presets.");
       }
@@ -345,16 +322,16 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
       }
 
       const data = await response.json();
-      const verdictHTML = data.verdictHTML;
+      const verdictData: VerdictData | null = data.verdictData || null;
 
-      setAiVerdict(verdictHTML);
-      
-      if (isSyncMode) {
-        socket.emit('compare_verdict_completed', { roomName, verdictHTML });
+      setAiVerdict(verdictData);
+
+      if (isSyncMode && verdictData) {
+        socket.emit('compare_verdict_completed', { roomName, verdictData });
       }
     } catch (err: any) {
       console.error('Engine error:', err);
-      setAiVerdict(`<div class="p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-400 font-bold text-[10px] uppercase tracking-wider text-center flex flex-col items-center gap-2"><span class="w-6 h-6 flex items-center justify-center rounded-full bg-rose-500/20 border border-rose-500/30">⚠️</span> ENGINE FAULT: ${err.message}</div>`);
+      setVerdictError(err?.message || 'Engine request failed.');
     } finally {
       setGeneratingVerdict(false);
     }
@@ -959,14 +936,38 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
                       <p className="text-[9px] font-medium text-[var(--muted)] uppercase tracking-widest">Analyzing {activeTools.length} nodes...</p>
                     </div>
                   </div>
+                ) : verdictError ? (
+                  <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-400 font-bold text-[10px] uppercase tracking-wider text-center flex flex-col items-center gap-2">
+                    <span>ENGINE FAULT: {verdictError}</span>
+                  </div>
                 ) : aiVerdict ? (
                   <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4 }}
-                    className="prose prose-sm prose-invert max-w-none text-[10px] text-[var(--text)] leading-relaxed"
-                    dangerouslySetInnerHTML={{ __html: aiVerdict }}
-                  />
+                    className="space-y-4 text-emerald-300/90 text-[11px] uppercase tracking-wider font-sans leading-relaxed"
+                  >
+                    <p className="text-[var(--text)] font-black text-[12px] flex items-center gap-2 mb-3">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      REAL-TIME GLOBAL ANALYSIS MATRIX
+                    </p>
+                    <p>
+                      Comparing <span className="text-[var(--text)] font-bold font-mono">{aiVerdict.comparedNames.join(' vs ')}</span> across taxonomy{' '}
+                      <span className="text-[var(--text)] font-bold">{aiVerdict.taxonomy}</span>: <span className="text-emerald-400 font-bold font-mono">{aiVerdict.leader.name}</span> leads with rating{' '}
+                      <span className="text-emerald-400 font-mono font-black">{aiVerdict.leader.rating}</span>.
+                    </p>
+                    <ul className="list-disc pl-5 space-y-2 text-[10px]">
+                      <li><span className="text-[var(--text)] font-bold font-mono">{aiVerdict.leader.name}</span>: Top precision &amp; rating ({aiVerdict.leader.rating}).</li>
+                      <li><span className="text-[var(--text)] font-bold font-mono">{aiVerdict.runnerUp.name}</span>: Strong value under {aiVerdict.runnerUp.pricing} tier.</li>
+                      {aiVerdict.third && <li><span className="text-[var(--text)] font-bold font-mono">{aiVerdict.third.name}</span>: Specialized platform integration node.</li>}
+                    </ul>
+                    <div className="p-4 bg-[var(--input-bg)] border border-[var(--border)] rounded-xl mt-4">
+                      <p className="text-emerald-400 font-black text-[11px] mb-1">THE ULTIMATE REAL-TIME VERDICT</p>
+                      <p className="text-emerald-200/90 text-[10px]">
+                        <strong className="text-[var(--text)] font-mono">{aiVerdict.leader.name}</strong> is recommended as primary node; <strong className="text-[var(--text)] font-mono">{aiVerdict.runnerUp.name}</strong> serves as secondary node.
+                      </p>
+                    </div>
+                  </motion.div>
                 ) : (
                   <div className="flex flex-col items-center justify-center h-full py-10 space-y-4 text-center">
                     <div className="w-16 h-16 rounded-3xl bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center">
@@ -1162,7 +1163,4 @@ export const CompareTools = ({ initialTools = [] }: { initialTools?: string[] })
     </div>
   );
 };
-function useCallback(arg0: () => Promise<void>, arg1: never[]) {
-  throw new Error('Function not implemented.');
-}
 

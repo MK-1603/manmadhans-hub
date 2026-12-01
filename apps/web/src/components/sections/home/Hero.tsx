@@ -51,13 +51,6 @@ export default function Hero() {
     }
   };
 
-  const handleExploreTools = () => {
-    const toolsSection = document.getElementById("tools");
-    if (toolsSection) {
-      toolsSection.scrollIntoView({ behavior: "smooth" });
-    }
-  };
-
   return (
     <section
       id="hero"
@@ -267,29 +260,6 @@ export default function Hero() {
 
         </div>
       </div>
-
-      {/* Scroll Cue */}
-      <button
-        onClick={handleExploreTools}
-        className="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-[10] group cursor-pointer border-none bg-transparent outline-none animate-[scb_2s_ease-in-out_infinite]"
-      >
-        <span className="text-[10px] text-muted-foreground tracking-[2px] uppercase font-sans font-semibold group-hover:text-primary transition-colors duration-300">
-          Scroll
-        </span>
-        <div className="w-[16px] h-[16px] border-r-2 border-b-2 border-muted-foreground group-hover:border-primary rotate-45 transform mt-0.5 transition-colors duration-300"></div>
-      </button>
-
-      {/* Embedded CSS for custom keyframe animations */}
-      <style jsx global>{`
-        @keyframes scb {
-          0%, 100% {
-            transform: translateX(-50%) translateY(0);
-          }
-          50% {
-            transform: translateX(-50%) translateY(7px);
-          }
-        }
-      `}</style>
     </section>
   );
 }

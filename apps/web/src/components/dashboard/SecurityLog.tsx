@@ -58,9 +58,15 @@ export const SecurityLog = () => {
         { headers: { Authorization: `Bearer ${localStorage.getItem('session_token')}` } }
       );
       const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Failed to load security logs', 'error');
+        return;
+      }
       if (Array.isArray(data)) setEvents(data);
       else if (Array.isArray(data?.logs)) setEvents(data.logs);
-    } catch (err) { console.error(err); }
+    } catch {
+      showToast('Unable to reach security log endpoint', 'error');
+    }
     finally { setIsLoading(false); }
   };
 
@@ -68,8 +74,13 @@ export const SecurityLog = () => {
     fetchEvents();
     if (!socket.connected) socket.connect();
     const handler = (e: any) => setEvents(p => [e, ...p]);
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelected(null); };
     socket.on('security_log_update', handler);
-    return () => { socket.off('security_log_update', handler); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      socket.off('security_log_update', handler);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const filtered = useMemo(() => events.filter(e => {
@@ -92,7 +103,7 @@ export const SecurityLog = () => {
       {/* Detail modal — bottom-sheet on mobile, centered on desktop */}
       <AnimatePresence>
         {selected && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[150] flex items-end md:items-center justify-center p-0 md:p-6">
+          <div role="dialog" aria-modal="true" aria-label="Security Event Details" className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[150] flex items-end md:items-center justify-center p-0 md:p-6">
             <motion.div
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}

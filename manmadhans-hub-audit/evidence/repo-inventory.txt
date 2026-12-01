@@ -1,0 +1,41 @@
+# Repository & Asset Inventory Evidence
+Captured from read-only static inspection at commit 064051fb23e8aedf335d4f43d111db1206d9fabf
+
+Total workspace files (excl .git): 190
+API src TS/JS files: 31 (4,158 lines)
+Web src TS/TSX/JS/CSS files: 99 (30,249 lines)
+node_modules present: False (root, apps/api, apps/web)
+.env* files present: None
+Automated test files present: 0
+CI/CD or deployment config files (vercel.json, render.yaml, Dockerfile, .github/workflows): 0
+
+Public Assets (apps/web/public/):
+- apps/web/public/logo.png: 7,528.8 KB (7,709,479 bytes)
+- apps/web/public/favicon.ico: 479.0 KB (490,536 bytes)
+- apps/web/public/icons/icon-512x512.png: 479.0 KB (490,536 bytes)
+- apps/web/public/icons/icon-192x192.png: 77.2 KB (79,054 bytes)
+- apps/web/public/sw.js: 5.5 KB (5,599 bytes)
+- apps/web/public/grid.svg: 0.2 KB (194 bytes)
+
+Largest Source Files:
+1. apps/web/src/components/dashboard/WorkspacePages.tsx: 149.1 KB, 3,089 lines
+2. apps/web/src/components/auth/LoginModal.tsx: 101.7 KB, 1,814 lines
+3. apps/web/src/components/pages/home/Home.tsx: 77.7 KB, 1,386 lines
+4. apps/web/src/components/dashboard/SuperAdminDashboard.tsx: 64.2 KB, 1,327 lines
+5. apps/web/src/components/dashboard/CompareTools.tsx: 60.5 KB, 1,169 lines
+6. apps/web/src/components/dashboard/AddTools.tsx: 54.5 KB, 1,072 lines
+7. apps/web/src/components/dashboard/InvitationCenter.tsx: 49.2 KB, 885 lines
+8. apps/web/src/components/dashboard/HubGames.tsx: 45.4 KB, 1,034 lines
+9. apps/web/src/components/dashboard/ToolManagement.tsx: 40.0 KB, 714 lines
+10. apps/web/src/components/dashboard/Overview.tsx: 39.4 KB, 699 lines
+11. apps/web/src/components/dashboard/SecuritySettings.tsx: 37.3 KB, 678 lines
+12. apps/web/src/components/dashboard/AppSettings.tsx: 37.1 KB, 710 lines
+13. apps/web/src/app/guide/page.tsx: 36.3 KB, 728 lines
+14. apps/web/src/components/dashboard/PlatformSettings.tsx: 34.2 KB, 610 lines
+15. apps/web/src/components/dashboard/AddToolModal.tsx: 31.5 KB, 581 lines
+
+Seed Data Files:
+- AI_Tools_Schema_Fixed.json: 5,370,510 bytes (1,536 tools, 39 keys/tool)
+- apps/api/src/seed-data/ai_tools_all_1271.json: 1,833,360 bytes (1,271 tools, 31 keys/tool)
+- apps/api/src/seed-data/ai_tools_categories.json: 12,026 bytes (53 categories)
+- apps/api/src/seed-data/ai_tools_sectors.json: 4,229 bytes (15 sectors)

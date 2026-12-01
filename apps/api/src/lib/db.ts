@@ -1,33 +1,51 @@
-import pg from 'pg';
-import dotenv from 'dotenv';
-
-dotenv.config();
+import pg, { PoolClient, QueryResult } from 'pg';
+import '../config/env.js';
 
 const { Pool } = pg;
 
 const connectionString = process.env.DATABASE_URL;
+const requiresSsl = Boolean(
+  connectionString && (connectionString.includes('sslmode=') || connectionString.includes('neon.tech'))
+);
+const rejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false';
 
 const pool = new Pool({
   connectionString,
-  connectionTimeoutMillis: 30000,
-  ssl: (connectionString?.includes('sslmode=') || connectionString?.includes('neon.tech'))
-    ? { rejectUnauthorized: false }
-    : false,
+  max: Number(process.env.DB_POOL_MAX) || 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS) || 5000,
+  ssl: requiresSsl ? { rejectUnauthorized } : false,
 });
 
-// Network error codes that should be silently ignored (DB unreachable / Neon paused)
 const SILENT_CODES = new Set(['ENOTFOUND', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET']);
 
-export const query = async (text: string, params?: any[]) => {
+export const query = async (text: string, params?: any[]): Promise<QueryResult<any>> => {
   try {
     return await pool.query(text, params);
   } catch (err: any) {
     if (!SILENT_CODES.has(err?.code)) {
-      // Only log genuine query errors, not transient network issues
       console.error('[DB Query Error]', err?.message || err);
     }
     throw err;
   }
 };
+
+/**
+ * Execute work inside a single dedicated PostgreSQL client transaction.
+ */
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
 export default pool;

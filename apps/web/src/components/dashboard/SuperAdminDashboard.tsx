@@ -56,7 +56,7 @@ import {
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 
-import { socket } from '@/lib/socket';
+import { socket, connectSocket, disconnectSocket } from '@/lib/socket';
 const defaultSettings = {
   hubName: "MANMADHAN'S HUB",
   founder: "Manmadhan"
@@ -185,7 +185,7 @@ function DashboardContent() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
-  const [isBooting, setIsBooting] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [initialToolFilter, setInitialToolFilter] = useState('all');
   const [initialToolSearchQuery, setInitialToolSearchQuery] = useState('');
@@ -254,7 +254,7 @@ function DashboardContent() {
   }, [currentRole]);
 
   useEffect(() => {
-    socket.on('security_log_update', (newLog: any) => {
+    const onSecurityLogUpdate = (newLog: any) => {
       setNotifications((prev) => [
         {
           id: Date.now(),
@@ -267,9 +267,9 @@ function DashboardContent() {
         ...prev
       ]);
       showToast(`Security Alert: ${newLog.event}`, "error");
-    });
+    };
 
-    socket.on('audit_log_update', (newLog: any) => {
+    const onAuditLogUpdate = (newLog: any) => {
       const isTool = newLog.action?.toLowerCase().includes('tool') || newLog.target?.toLowerCase().includes('tool');
       const isBackup = newLog.action?.toLowerCase().includes('snapshot') || newLog.action?.toLowerCase().includes('backup') || newLog.action?.toLowerCase().includes('purge');
       const isIdentity = newLog.action?.toLowerCase().includes('identity') || newLog.action?.toLowerCase().includes('user') || newLog.action?.toLowerCase().includes('invite');
@@ -287,19 +287,18 @@ function DashboardContent() {
       ]);
 
       showToast(`Audit Event: ${newLog.action}`, "success");
-    });
+    };
 
-    socket.on('notification', (newNotif: any) => {
+    const onNotification = (newNotif: any) => {
       const storedRole = (localStorage.getItem("user_role") || "user").toLowerCase();
       const mappedRole = storedRole.includes('owner') ? 'owner' : 'member';
 
       if (newNotif.roles && !newNotif.roles.includes(mappedRole)) return;
 
-      // Respect tool_alerts preference
       if (newNotif.type === 'tool_added') {
         try {
           const prefs = JSON.parse(localStorage.getItem('hub_notif_prefs') || '{}');
-          if (prefs.tool_alerts === false) return; // user muted tool alerts
+          if (prefs.tool_alerts === false) return;
         } catch {}
       }
 
@@ -315,29 +314,33 @@ function DashboardContent() {
           type: newNotif.type || 'zap',
           read: false
         },
-        ...prev.slice(0, 49) // keep max 50
+        ...prev.slice(0, 49)
       ]);
       showToast(newNotif.title || 'System Notification', "info");
-    });
+    };
 
-    socket.on('tool_submitted_for_review', (data: any) => {
+    const onToolSubmitted = (data: any) => {
       const storedRole = (localStorage.getItem("user_role") || "user").toLowerCase();
       if (storedRole.includes('owner')) {
-        // Trigger native web push notification
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
           new Notification('Pending Tool Review', {
             body: `${data.user} has submitted "${data.name}" for moderation.`,
-            icon: '/logo.png', // Assuming logo.png exists in public
+            icon: '/logo.png',
           });
         }
       }
-    });
+    };
+
+    socket.on('security_log_update', onSecurityLogUpdate);
+    socket.on('audit_log_update', onAuditLogUpdate);
+    socket.on('notification', onNotification);
+    socket.on('tool_submitted_for_review', onToolSubmitted);
 
     return () => {
-      socket.off('security_log_update');
-      socket.off('audit_log_update');
-      socket.off('notification');
-      socket.off('tool_submitted_for_review');
+      socket.off('security_log_update', onSecurityLogUpdate);
+      socket.off('audit_log_update', onAuditLogUpdate);
+      socket.off('notification', onNotification);
+      socket.off('tool_submitted_for_review', onToolSubmitted);
     };
   }, [showToast]);
 
@@ -352,13 +355,11 @@ function DashboardContent() {
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => setIsBooting(false), 150);
     if (typeof window !== 'undefined') {
       if (!localStorage.getItem("session_start_time")) {
         localStorage.setItem("session_start_time", Date.now().toString());
       }
     }
-    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -418,7 +419,8 @@ function DashboardContent() {
           'daily-ai', 'explore-tools', 'explore-categories',
           'category-tools',
           'collections', 'saved', 'tool-details', 'profile', 'account-center', 'games',
-          'add-tools', 'my-registry', 'system-notes', 'notifications', 'app-settings'
+          'add-tools', 'my-registry', 'system-notes', 'notifications', 'app-settings',
+          'about-app', 'manmadhan-movie', 'upload-history'
         ];
 
         if (hash && allowedLinks.includes(hash)) {
@@ -443,10 +445,6 @@ function DashboardContent() {
     const defaultUsername = role === 'owner' ? 'MM1107' : 'AX2201';
     const finalUsername = username || defaultUsername;
 
-    let isMounted = true;
-    let realIp = "127.0.0.1";
-    let realLoc = "Localhost";
-
     let detectedOS = "Unknown OS";
     const ua = navigator.userAgent;
     if (ua.indexOf("Win") !== -1) detectedOS = "Windows";
@@ -463,45 +461,34 @@ function DashboardContent() {
 
     const register = () => {
       socket.emit('register_session', {
-        user: finalUsername,
         browser: `${detectedBrowser} / ${detectedOS}`,
-        ip: realIp,
-        location: realLoc
+        location: 'Verified Session'
       });
     };
 
+    connectSocket();
     socket.on('connect', register);
     if (socket.connected) register();
 
+    let logoutTimer: number | undefined;
     const onForceLogout = () => {
       showToast("Your operational session has been terminated.", "error");
-      setTimeout(() => {
+      logoutTimer = window.setTimeout(() => {
         localStorage.removeItem("session_token");
         localStorage.removeItem("user_role");
         localStorage.removeItem("user_name");
+        localStorage.removeItem("session_active_flag");
         localStorage.removeItem("session_start_time");
+        sessionStorage.removeItem("session_active");
+        disconnectSocket();
         window.location.replace("/");
       }, 1500);
     };
 
     socket.on('force_logout', onForceLogout);
 
-    fetch('https://ipapi.co/json/')
-      .then(res => { if (res.ok) return res.json(); throw new Error('Failed to fetch IP data'); })
-      .then(ipData => {
-        if (ipData && isMounted) {
-          realIp = ipData.ip || "127.0.0.1";
-          realLoc = ipData.city && ipData.country_name ? `${ipData.city}, ${ipData.country_name}` : "Unknown Location";
-          register();
-        }
-      })
-      .catch(err => {
-        console.warn("IP fetch failed, falling back to local defaults", err);
-        if (isMounted) register();
-      });
-
     return () => {
-      isMounted = false;
+      if (logoutTimer) window.clearTimeout(logoutTimer);
       socket.off('connect', register);
       socket.off('force_logout', onForceLogout);
     };
@@ -566,9 +553,7 @@ function DashboardContent() {
           setUser((prev: any) => prev ? { ...prev, username: storedUsername, displayName: storedUsername } : { role, username: storedUsername, displayName: storedUsername });
         }
 
-        const storedTheme = localStorage.getItem('theme') || 'dark';
         const storedThemeColor = localStorage.getItem('theme-color') || 'Neon Green';
-        document.documentElement.setAttribute('data-theme', storedTheme);
         document.documentElement.setAttribute('data-theme-color', storedThemeColor);
       }
     };
@@ -648,7 +633,16 @@ function DashboardContent() {
     performLogout();
   };
 
-  const performLogout = () => {
+  const performLogout = async () => {
+    setIsLoggingOut(true);
+    const token = localStorage.getItem("session_token");
+    if (token) {
+      await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+    disconnectSocket();
     localStorage.removeItem("session_token");
     localStorage.removeItem("user_role");
     localStorage.removeItem("user_name");
@@ -713,7 +707,8 @@ function DashboardContent() {
         'daily-ai', 'explore-tools', 'explore-categories',
         'category-tools',
         'collections', 'saved', 'tool-details', 'profile', 'account-center', 'games',
-        'add-tools', 'system-notes', 'my-registry', 'notifications', 'app-settings'
+        'add-tools', 'system-notes', 'my-registry', 'notifications', 'app-settings',
+        'about-app', 'manmadhan-movie', 'upload-history'
       ];
       if (hash && allowedLinks.includes(hash)) {
         setActiveTab(hash);
@@ -831,7 +826,7 @@ function DashboardContent() {
             onClick={() => handleTabChange('overview')}
           >
             <div className="relative shrink-0">
-              <div className="relative w-10 h-10 rounded-2xl overflow-hidden border border-[var(--neon)]/20 bg-[var(--bg3)] flex items-center justify-center shadow-md">
+              <div className="relative w-10 h-10 rounded-2xl overflow-hidden border border-[var(--border)] bg-white p-1 flex items-center justify-center shadow-sm">
                 <img src="/logo.png" alt="Hub Logo" className="w-full h-full object-contain" />
               </div>
             </div>
@@ -1209,77 +1204,25 @@ function DashboardContent() {
         {/* ========================================================== */}
         <main className={`flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden scroll-smooth ${activeTab === 'notifications' ? 'p-0' : 'p-3 md:p-4 pt-3 pb-0'}`}>
           <AnimatePresence mode="wait">
-            {isBooting ? (
-              <motion.div
-                key="boot"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.12 }}
-                className="h-full flex flex-col items-center justify-center space-y-8"
-              >
-                {/* Premium boot loader */}
-                <div className="relative">
-                  <div className="w-24 h-24 relative">
-                    {/* Outer ring */}
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
-                      className="absolute inset-0 rounded-full border-2 border-[var(--neon)]/10 border-t-[var(--neon)] border-r-[var(--neon)]/40"
-                    />
-                    {/* Middle ring */}
-                    <motion.div
-                      animate={{ rotate: -360 }}
-                      transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-                      className="absolute inset-2 rounded-full border border-blue-500/10 border-t-blue-500/60"
-                    />
-                    {/* Inner icon */}
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="w-10 h-10 rounded-2xl bg-[var(--neon)]/10 border border-[var(--neon)]/20 flex items-center justify-center">
-                        <img src="/logo.png" alt="Logo" className="w-6 h-6 object-contain" />
-                      </div>
-                    </div>
-                  </div>
-                  {/* Glow */}
-                  <div className="absolute inset-0 rounded-full bg-[var(--neon)]/10 blur-xl" />
-                </div>
-
-                <div className="flex flex-col items-center gap-3">
-                  <p className="text-[11px] font-black text-[var(--neon)] uppercase tracking-[0.4em] animate-pulse font-mono">
-                    Synchronizing Protocols
-                  </p>
-                  {/* Progress bar */}
-                  <div className="w-48 h-1 bg-[var(--glass)] rounded-full overflow-hidden border border-[var(--border2)]">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: '100%' }}
-                      transition={{ duration: 0.15, ease: "easeOut" }}
-                      className="h-full bg-gradient-to-r from-[var(--neon)] to-blue-500 rounded-full"
-                    />
-                  </div>
-                  <p className="text-[8px] font-bold text-[var(--muted2)] uppercase tracking-[0.3em] font-mono">
-                    {hubConfig.hubName} v3.0
-                  </p>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.15, ease: "easeOut" }}
-                className="flex-1 flex flex-col min-h-0 relative"
-              >
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.15, ease: "easeOut" }}
+              className="flex-1 flex flex-col min-h-0 relative"
+            >
                 {activeTab === 'overview' && <Overview username={displayUsername} role={currentRole} onTabChange={handleTabChange} />}
-                {activeTab === 'ai-tools' && <ToolManagement initialCategory={initialToolFilter} />}
-                {activeTab === 'categories' && <CategoryManagement />}
-                {activeTab === 'invitations' && <InvitationCenter onBack={() => handleTabChange('settings')} />}
-                {activeTab === 'security' && <SecurityLog />}
-                {activeTab === 'audit' && <AuditLog />}
-                {activeTab === 'flags' && <FeatureFlags />}
-                {activeTab === 'status' && <SystemStatus />}
-                {activeTab === 'backup' && (currentRole === 'owner' || currentRole === 'owner') && <BackupRecovery />}
-                {activeTab === 'settings' && <PlatformSettings onTabChange={handleTabChange} />}
+                {activeTab === 'analytics' && currentRole === 'owner' && <PlatformAnalytics />}
+                {activeTab === 'identities' && currentRole === 'owner' && <IdentityManagement onInviteClick={() => handleTabChange('invitations')} />}
+                {activeTab === 'ai-tools' && currentRole === 'owner' && <ToolManagement initialCategory={initialToolFilter} />}
+                {activeTab === 'categories' && currentRole === 'owner' && <CategoryManagement />}
+                {activeTab === 'invitations' && currentRole === 'owner' && <InvitationCenter onBack={() => handleTabChange('settings')} />}
+                {activeTab === 'security' && currentRole === 'owner' && <SecurityLog />}
+                {activeTab === 'audit' && currentRole === 'owner' && <AuditLog />}
+                {activeTab === 'flags' && currentRole === 'owner' && <FeatureFlags />}
+                {activeTab === 'status' && currentRole === 'owner' && <SystemStatus />}
+                {activeTab === 'backup' && currentRole === 'owner' && <BackupRecovery />}
+                {activeTab === 'settings' && currentRole === 'owner' && <PlatformSettings onTabChange={handleTabChange} />}
                 {activeTab === 'app-settings' && <AppSettings onTabChange={handleTabChange} role={currentRole} />}
                 {activeTab === 'about-app' && <AboutApp />}
                 {activeTab === 'compare' && <CompareTools initialTools={toolsToCompare} />}
@@ -1316,10 +1259,31 @@ function DashboardContent() {
                   </div>
                 )}
               </motion.div>
-            )}
           </AnimatePresence>
         </main>
         <ConfirmModal {...confirmModalProps} />
+        <AnimatePresence>
+          {isLoggingOut && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[300] flex items-center justify-center bg-white/95 backdrop-blur-sm px-4"
+            >
+              <div className="flex flex-col items-center gap-3 text-center max-w-xs">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 shadow-sm">
+                  <LogOut className="w-5 h-5 animate-pulse" />
+                </div>
+                <p className="text-sm font-bold text-slate-900 tracking-tight">
+                  Logging out...
+                </p>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Terminating your active session and clearing local credentials.
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

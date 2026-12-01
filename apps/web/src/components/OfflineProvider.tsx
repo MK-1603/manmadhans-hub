@@ -118,10 +118,9 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
       }
     });
 
-    // Pre-cache on initial load if online
-    if (currentlyOnline) {
-      const token = localStorage.getItem("session_token");
-      // Delay slightly to not block initial render
+    // Pre-cache only for authenticated sessions so public landing never pulls 1.8MB catalog eagerly
+    const token = localStorage.getItem("session_token");
+    if (currentlyOnline && token) {
       const timer = setTimeout(() => preCacheData(token), 2000);
       return () => {
         cleanup();
