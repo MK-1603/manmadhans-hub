@@ -50,7 +50,7 @@
     "@types/passport-google-oauth20": "^2.0.17",
     "@types/pg": "^8.11.11",
     "@types/web-push": "^3.6.4",
-    "eslint": "^9.39.1",
+    "eslint": "^10.16.0",
     "nodemon": "^3.1.9",
     "prisma": "^7.8.0",
     "ts-node": "^10.9.2",
