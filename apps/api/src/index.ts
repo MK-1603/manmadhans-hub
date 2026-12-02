@@ -23,6 +23,7 @@ import {
 import { logSecurityEvent, logAuditEvent } from './lib/logger.js';
 import { sendPushToAll } from './routes/push.js';
 
+<<<<<<< main
 // --- Global Logger ---
 const logger = {
   info: (msg: string) => console.log(`\x1b[94m[i]\x1b[0m ${msg}`),
@@ -38,6 +39,23 @@ const printLine = (content: string) => {
   const realLength = content.replace(/\x1b\[[0-9;]*m/g, '').length;
   const padding = ' '.repeat(Math.max(0, boxWidth - realLength));
   console.log(`\x1b[90m   ┃\x1b[0m ${content}${padding} \x1b[90m┃\x1b[0m`);
+=======
+const C = {
+  reset: '\x1b[0m',
+  bold: '\x1b[1m',
+  dim: '\x1b[2m',
+  cyan: '\x1b[36m',
+  green: '\x1b[32m',
+  yellow: '\x1b[33m',
+  red: '\x1b[31m',
+};
+
+const logger = {
+  info: (msg: string) => console.log(`   ${C.cyan}●${C.reset} ${msg}`),
+  success: (msg: string) => console.log(`   ${C.green}✔${C.reset} ${msg}`),
+  warn: (msg: string) => console.warn(`   ${C.yellow}▲${C.reset} ${msg}`),
+  error: (msg: string) => console.error(`   ${C.red}✖${C.reset} ${msg}`),
+>>>>>>> local
 };
 
 if (cluster.isPrimary) {
@@ -52,6 +70,7 @@ if (cluster.isPrimary) {
    ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝     ╚═╝╚═╝  ╚═╝╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝
 \x1b[0m`);
 
+<<<<<<< main
   const mem = (process.memoryUsage().heapUsed / 1024 / 1024).toFixed(2);
   const cpus = os.cpus();
   const cpu = cpus.length > 0 ? cpus[0].model.substring(0, 45) : 'Unknown CPU';
@@ -84,6 +103,19 @@ if (cluster.isPrimary) {
   );
   printLine(`           \x1b[34mWS : ${wsEndpoint}\x1b[0m`);
   console.log(`\x1b[90m   ┗${line}┛\x1b[0m\n`);
+=======
+  console.log('');
+  console.log(`${C.cyan}${C.bold}   ███╗   ███╗ █████╗ ███╗   ██╗███╗   ███╗ █████╗ ██████╗ ██╗  ██╗ █████╗ ███╗   ██╗${C.reset}`);
+  console.log(`${C.cyan}${C.bold}   ████╗ ████║██╔══██╗████╗  ██║████╗ ████║██╔══██╗██╔══██╗██║  ██║██╔══██╗████╗  ██║${C.reset}`);
+  console.log(`${C.cyan}${C.bold}   ██╔████╔██║███████║██╔██╗ ██║██╔████╔██║███████║██║  ██║███████║███████║██╔██╗ ██║${C.reset}`);
+  console.log(`${C.cyan}${C.bold}   ██║╚██╔╝██║██╔══██║██║╚██╗██║██║╚██╔╝██║██╔══██║██║  ██║██╔══██║██╔══██║██║╚██╗██║${C.reset}`);
+  console.log(`${C.cyan}${C.bold}   ██║ ╚═╝ ██║██║  ██║██║ ╚████║██║ ╚═╝ ██║██║  ██║██████╔╝██║  ██║██║  ██║██║ ╚████║${C.reset}`);
+  console.log(`${C.cyan}${C.bold}   ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝     ╚═╝╚═╝  ╚═╝╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝${C.reset}`);
+  console.log(`${C.dim}   ──────────────────────────────────────────────────────────────────────────────────${C.reset}`);
+  console.log(`   ${C.green}●${C.reset} ${C.bold}HUB API GATEWAY${C.reset}   ${C.dim}|${C.reset} Env: ${C.yellow}${ENV}${C.reset} ${C.dim}|${C.reset} Workers: ${C.cyan}${maxWorkers}${C.reset} ${C.dim}|${C.reset} Port: ${C.cyan}${PORT}${C.reset}`);
+  console.log(`   ${C.cyan}→${C.reset} ${C.bold}Endpoint:${C.reset}         ${apiEndpoint}`);
+  console.log(`${C.dim}   ──────────────────────────────────────────────────────────────────────────────────${C.reset}`);
+>>>>>>> local
 
   const httpServer = createServer();
   
@@ -361,11 +393,17 @@ if (cluster.isPrimary) {
   async function workerMain() {
     try {
       await query('SELECT 1');
+<<<<<<< main
       logger.success(`[Worker ${process.pid}] Database Link: \x1b[32mESTABLISHED\x1b[0m`);
       
       if (cluster.worker && cluster.worker.id === 1) {
         startStatsEmitter();
       }
+=======
+      await ensureSystemTables();
+      logger.success(`Worker [${process.pid}] Database Link: ${C.green}${C.bold}ESTABLISHED${C.reset}`);
+      startStatsEmitter();
+>>>>>>> local
     } catch (err) {
       logger.error(`[Worker ${process.pid}] System bootstrap failed.`);
       console.error(err);

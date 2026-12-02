@@ -2,7 +2,7 @@
 // MANMADHAN'S HUB — Service Worker (Offline Support)
 // ============================================================
 
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const SHELL_CACHE = `hub-shell-${CACHE_VERSION}`;
 const API_CACHE = `hub-api-${CACHE_VERSION}`;
 
@@ -46,13 +46,14 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Localhost caching enabled for offline PWA testing
-
-  // Skip non-GET, chrome-extension, and socket.io requests
+  // Skip localhost dev/HMR, non-GET, chrome-extension, and socket.io requests
   if (
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
     request.method !== 'GET' ||
     url.protocol === 'chrome-extension:' ||
-    url.pathname.startsWith('/socket.io')
+    url.pathname.startsWith('/socket.io') ||
+    url.pathname.startsWith('/_next/webpack-hmr')
   ) {
     return;
   }

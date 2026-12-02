@@ -9,8 +9,14 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import compression from 'compression';
 import routes from './routes/index.js';
+<<<<<<< main
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { VERSION, CLIENT_URL } from './config/constants.js';
+=======
+import authRoutes from './routes/auth.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { VERSION, IS_PRODUCTION, getCorsOrigins, getClientUrl } from './config/env.js';
+>>>>>>> local
 import { query } from './lib/db.js';
 import passport from './config/passport.js';
 
@@ -104,6 +110,8 @@ app.get(`/api/${VERSION}/health`, async (req: Request, res: Response) => {
 
 // API Routes
 app.use(`/api/${VERSION}`, routes);
+// Support unversioned Google OAuth callback path registered for localhost in Google Cloud Console
+app.use('/api/auth', authRoutes);
 
 // --- Legacy Redirects ---
 app.get('/login', (req, res) => {

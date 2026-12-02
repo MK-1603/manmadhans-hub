@@ -43,7 +43,74 @@ async function ensureLogTablesExist() {
 
 
 
+<<<<<<< main
     console.log('Security, Audit, & Snapshot Tables verified (Strictly Real-time).');
+=======
+    await query(`
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(255) NOT NULL,
+        endpoint TEXT NOT NULL UNIQUE,
+        subscription_json TEXT NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await query(`
+      CREATE TABLE IF NOT EXISTS invitations (
+        id SERIAL PRIMARY KEY,
+        token_hash VARCHAR(64) NOT NULL UNIQUE,
+        email VARCHAR(255) NOT NULL,
+        username VARCHAR(255) NOT NULL,
+        role VARCHAR(32) NOT NULL DEFAULT 'member',
+        expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+        used_at TIMESTAMP WITH TIME ZONE,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await query(`
+      CREATE TABLE IF NOT EXISTS user_saved_tools (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        tool_id INTEGER NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, tool_id)
+      );
+    `);
+
+    await query(`
+      CREATE TABLE IF NOT EXISTS user_collections (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name VARCHAR(255) NOT NULL,
+        tool_ids JSONB DEFAULT '[]'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await query(`
+      CREATE TABLE IF NOT EXISTS platform_settings (
+        key VARCHAR(128) PRIMARY KEY,
+        value JSONB NOT NULL,
+        updated_by VARCHAR(255),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    // Performance indexes
+    await query(`CREATE INDEX IF NOT EXISTS idx_ai_tools_archived_name ON ai_tools (is_archived, name);`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_ai_tools_category ON ai_tools (category_id, category_name);`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_ai_tools_slug ON ai_tools (slug);`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_user_tools_archived_name ON user_tools (is_archived, name);`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_user_tools_created_by ON user_tools (created_by);`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_security_logs_created_at ON security_logs (created_at DESC);`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs (created_at DESC);`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);`);
+
+    tablesInitialized = true;
+    console.log('   \x1b[32m✔\x1b[0m Database tables & indexes verified');
+>>>>>>> local
   } catch (err) {
     console.error('Error ensuring Log Tables exist:', err);
   }

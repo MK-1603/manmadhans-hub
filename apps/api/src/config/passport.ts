@@ -34,9 +34,18 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
       },
       async (accessToken, refreshToken, profile, done) => {
         try {
+<<<<<<< main
           const email = profile.emails?.[0]?.value;
           if (!email) {
             return done(null, false, { message: 'No email found in Google profile' });
+=======
+          const email = profile.emails?.[0]?.value?.trim().toLowerCase();
+          const emailVerified =
+            (profile.emails?.[0] as { verified?: boolean } | undefined)?.verified ??
+            (profile._json as { email_verified?: boolean } | undefined)?.email_verified;
+          if (!email || emailVerified === false) {
+            return done(null, false, { message: 'Verified Google email is required' });
+>>>>>>> local
           }
 
           // Check if user is pre-authorized
@@ -46,7 +55,7 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
           );
 
           if (result.rows.length === 0) {
-            return done(null, false, { message: 'Unauthorized account' });
+            return done(null, false, { message: 'Access denied: account is not registered in the database' });
           }
 
           return done(null, result.rows[0]);

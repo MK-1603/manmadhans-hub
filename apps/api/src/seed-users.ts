@@ -1,3 +1,4 @@
+<<<<<<< main
 import pg from 'pg';
 import dotenv from 'dotenv';
 import bcrypt from 'bcrypt';
@@ -9,6 +10,10 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
 });
+=======
+import bcrypt from 'bcrypt';
+import pool from './lib/db.js';
+>>>>>>> local
 
 async function resetUsers() {
   try {

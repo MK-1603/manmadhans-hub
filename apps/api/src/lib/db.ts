@@ -5,7 +5,38 @@ dotenv.config();
 
 const { Pool } = pg;
 
+<<<<<<< main
 const connectionString = process.env.DATABASE_URL;
+=======
+/**
+ * Normalize legacy libpq SSL modes ('prefer', 'require', 'verify-ca') to explicit
+ * 'verify-full' unless 'uselibpqcompat=true' is set, matching pg v9+ security behavior
+ * and silencing pg-connection-string deprecation warnings.
+ */
+export function normalizeDatabaseUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    const mode = parsed.searchParams.get('sslmode');
+    if (
+      mode &&
+      ['prefer', 'require', 'verify-ca'].includes(mode.toLowerCase()) &&
+      parsed.searchParams.get('uselibpqcompat') !== 'true'
+    ) {
+      parsed.searchParams.set('sslmode', 'verify-full');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+const connectionString = normalizeDatabaseUrl(process.env.DATABASE_URL);
+const requiresSsl = Boolean(
+  connectionString && (connectionString.includes('sslmode=') || connectionString.includes('neon.tech'))
+);
+const rejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false';
+>>>>>>> local
 
 const pool = new Pool({
   connectionString,

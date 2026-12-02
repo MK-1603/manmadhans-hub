@@ -1,5 +1,10 @@
 'use client';
 
+<<<<<<< main
+=======
+import React, { useState, useEffect, useCallback } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+>>>>>>> local
 import Navbar from "@/components/layout/Navbar";
 import Hero from "@/components/sections/home/Hero";
 import React, { useState, useEffect, useRef } from 'react';
@@ -20,6 +25,7 @@ import PremiumCard from '@/components/ui/premium-card';
 import LoginModal from '@/components/auth/LoginModal';
 import { div } from "framer-motion/client";
 
+<<<<<<< main
 
 // --- DATA SCHEMA & DECKS ---
 
@@ -314,6 +320,12 @@ function CountUpNumber({ value }: { value: string }) {
   const isPercent = value.includes('%');
   const isStar = value.includes('★');
   const isPlus = value.includes('+');
+=======
+export default function HomeContent() {
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
+  const [showRefreshLoader, setShowRefreshLoader] = useState(true);
+  const handleCloseLogin = useCallback(() => setIsLoginOpen(false), []);
+>>>>>>> local
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => {
@@ -322,6 +334,7 @@ function CountUpNumber({ value }: { value: string }) {
         let startTimestamp: number | null = null;
         const duration = 1500; // 1.5s
 
+<<<<<<< main
         const step = (timestamp: number) => {
           if (!startTimestamp) startTimestamp = timestamp;
           const progress = Math.min((timestamp - startTimestamp) / duration, 1);
@@ -535,6 +548,14 @@ export default function HomeContent() {
 
   useEffect(() => {
     // Open login modal event listener
+=======
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("oauth_code") || params.has("oauth_error")) {
+      setShowRefreshLoader(false);
+      setIsLoginOpen(true);
+    }
+
+>>>>>>> local
     const handleOpenLogin = () => setIsLoginOpen(true);
     window.addEventListener('openLogin', handleOpenLogin);
 
@@ -1378,8 +1399,12 @@ export default function HomeContent() {
       </AnimatePresence>
 
       {/* Login Modal */}
+<<<<<<< main
       <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
 
+=======
+      <LoginModal isOpen={isLoginOpen} onClose={handleCloseLogin} />
+>>>>>>> local
     </div>
   );
 }

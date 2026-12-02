@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Mail, Lock, Key, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck, Fingerprint, Activity, ArrowLeft, CheckCircle2, Layers, Play, Shield, AlertTriangle, Search, Plus, MessageSquare, ArrowLeftRight } from "lucide-react";
+import { findManMadhanMemberByEmail } from "@/lib/manmadhanMembers";
+import { isStandalonePwa } from "@/lib/offlineCache";
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -25,7 +27,8 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
   const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
-  const [detectedUser, setDetectedUser] = useState<{username?: string, role?: string}>({});
+  const [rememberMe, setRememberMe] = useState(false);
+  const [detectedUser, setDetectedUser] = useState<{username?: string; realName?: string; role?: string; tier?: string; manmadhanId?: string}>({});
 
   const [googleStep, setGoogleStep] = useState<"list" | "custom">("list");
   const [customGoogleEmail, setCustomGoogleEmail] = useState("");
@@ -37,43 +40,70 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
   const [googleError, setGoogleError] = useState("");
   const [failedGoogleEmail, setFailedGoogleEmail] = useState("");
   const [onboardingStep, setOnboardingStep] = useState(0);
+<<<<<<< main
+=======
+  const [helloName, setHelloName] = useState("there");
+  const popupRef = useRef<Window | null>(null);
+  const timersRef = useRef<number[]>([]);
+  const oauthPendingRef = useRef(false);
+  const handledOauthRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+>>>>>>> local
 
   const API_URL = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/v1`;
 
-  // Reset state when modal opens
+  // Reset state when modal opens (unless returning from same-tab Google OAuth callback)
   useEffect(() => {
-    if (isOpen) {
-      setCurrentPage("login-email");
-      setEmail("");
-      setPass("");
-      setOldPass("");
-      setConfirmPass("");
-      setRecoveryEmail("");
-      setRecoveredPassword("");
-      setShowPass(false);
-      setShowOldPass(false);
-      setShowConfirmPass(false);
-      setIsLoading(false);
-      setError("");
-      setGoogleStep("list");
-      setCustomGoogleEmail("");
-      setGoogleLoading(false);
-      setGoogleError("");
-      setFailedGoogleEmail("");
-      setIdentityOTP(Array(6).fill(""));
-      setTermsAccepted(false);
-      setOnboardingStep(0);
+    if (!isOpen) {
+      oauthPendingRef.current = false;
+      handledOauthRef.current = false;
+      return;
     }
+    if (oauthPendingRef.current) return;
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has("oauth_code") || params.has("oauth_error")) {
+        oauthPendingRef.current = true;
+        return;
+      }
+    }
+    const remembered = typeof window !== "undefined" ? localStorage.getItem("remembered_email") || "" : "";
+    setCurrentPage("login-email");
+    setEmail(remembered);
+    setRememberMe(Boolean(remembered));
+    setPass("");
+    setOldPass("");
+    setConfirmPass("");
+    setRecoveryEmail("");
+    setRecoveredPassword("");
+    setShowPass(false);
+    setShowOldPass(false);
+    setShowConfirmPass(false);
+    setIsLoading(false);
+    setError("");
+    setGoogleStep("list");
+    setCustomGoogleEmail("");
+    setGoogleLoading(false);
+    setGoogleError("");
+    setFailedGoogleEmail("");
+    setIdentityOTP(Array(6).fill(""));
+    setTermsAccepted(false);
+    setOnboardingStep(0);
   }, [isOpen]);
 
   // Page navigation with direction
   const goTo = (page: Page) => {
     setDirection(page === 'login-email' || page === 'login-password' ? -1 : 1);
-    // Clear passkey fields whenever entering the reset page
-    if (page === 'reset' || page === 'password-change') {
+    // Clear passkey and recovery inputs on navigation so stale secrets/text never linger
+    if (page === 'reset' || page === 'password-change' || page === 'lost-key' || page === 'login-password' || page === 'login-email') {
       setPass('');
       setOldPass('');
       setConfirmPass('');
+      setRecoveredPassword('');
+      if (page !== 'lost-key') {
+        setRecoveryEmail('');
+      }
       setShowPass(false);
       setShowOldPass(false);
       setShowConfirmPass(false);
@@ -83,6 +113,31 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
   };
 
 
+<<<<<<< main
+=======
+  useEffect(() => {
+    if (!isOpen) {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+      return;
+    }
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+    };
+  }, []);
+
+>>>>>>> local
   const handleWelcomeContinue = () => {
     const user = { role: typeof window !== "undefined" ? localStorage.getItem("user_role") : "" };
     const loggedInRoleRaw = user.role || 'member';
@@ -124,9 +179,97 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
     }, 1000);
   };
 
+<<<<<<< main
   const loginWithGoogleAccessToken = async (token: string) => {
     setIsLoading(true);
     setError("");
+=======
+  const safeParseJson = async (response: Response) => {
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return { error: `Server responded with status ${response.status}` };
+    }
+    return response.json();
+  };
+
+  // Strict origin & popup source validation for Google OAuth postMessage + fallback code exchange
+  const handleGooglePayloadRef = useRef<(payload: { token: string; user: any }) => void>(() => {});
+  handleGooglePayloadRef.current = ({ token, user }) => {
+    if (user.mustChangePassword) {
+      localStorage.setItem("session_token", token);
+      localStorage.setItem("user_role", user.role || "member");
+      localStorage.setItem("user_name", user.username || user.id || "there");
+      setEmail(user.email || "");
+      setRecoveryEmail(user.email || "");
+      setIsLoading(false);
+      setGoogleLoading(false);
+      goTo("password-change");
+      setError("First-time sign-in detected. Please set your permanent passkey to continue.");
+      return;
+    }
+    handleSuccessfulAuth({ token, user });
+  };
+
+  const handleGoogleFailureRef = useRef<(errMsg: string) => void>(() => {});
+  handleGoogleFailureRef.current = (errMsg: string) => {
+    const lower = errMsg.toLowerCase();
+    if (
+      lower.includes("unauthorized") ||
+      lower.includes("not authorized") ||
+      lower.includes("not registered") ||
+      lower.includes("access denied")
+    ) {
+      setIsLoading(false);
+      setGoogleLoading(false);
+      goTo("account-not-found");
+    } else {
+      setError(errMsg || "Google authentication failed");
+      setIsLoading(false);
+      setGoogleLoading(false);
+      setCurrentPage("login-email");
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined" || handledOauthRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const oauthCode = params.get("oauth_code");
+    const oauthError = params.get("oauth_error");
+    if (!oauthCode && !oauthError) return;
+
+    handledOauthRef.current = true;
+    oauthPendingRef.current = true;
+    window.history.replaceState({}, document.title, window.location.pathname);
+
+    if (oauthError) {
+      handleGoogleFailureRef.current(oauthError);
+      return;
+    }
+
+    if (oauthCode) {
+      setCurrentPage("verifying");
+      setIsLoading(true);
+      fetch(`${API_URL}/auth/google/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: oauthCode }),
+      })
+        .then((r) => safeParseJson(r).then((d) => ({ ok: r.ok, d })))
+        .then(({ ok, d }) => {
+          if (!ok || !d?.token || !d?.user) {
+            throw new Error(d?.error || "Google authentication failed");
+          }
+          handleGooglePayloadRef.current({ token: d.token, user: d.user });
+        })
+        .catch((err: any) => {
+          handleGoogleFailureRef.current(err?.message || "Google authentication failed");
+        });
+    }
+  }, [isOpen, API_URL]);
+
+  useEffect(() => {
+    let expectedOrigin = "";
+>>>>>>> local
     try {
       const response = await fetch(`${API_URL}/auth/google`, {
         method: "POST",
@@ -188,14 +331,20 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
   // Message listener for popup communication (real Google OAuth flow)
   useEffect(() => {
     const handleAuthMessage = (event: MessageEvent) => {
+<<<<<<< main
       // Only process messages that have our expected structure.
       // Do NOT do strict origin check — the API may be on a different domain (e.g. Render).
       // We validate by checking the message type/content instead.
+=======
+      if (!expectedOrigin || event.origin !== expectedOrigin) return;
+      if (popupRef.current && event.source && event.source !== popupRef.current) return;
+>>>>>>> local
       if (!event.data || typeof event.data !== "object") return;
       if (event.data.type !== "GOOGLE_AUTH_SUCCESS" && event.data.type !== "GOOGLE_AUTH_FAILURE") return;
 
       if (event.data.type === "GOOGLE_AUTH_SUCCESS") {
         const { token, user } = event.data;
+<<<<<<< main
         if (!token || !user) return; // Ignore malformed messages
         handleSuccessfulAuth({ token, user });
       } else if (event.data.type === "GOOGLE_AUTH_FAILURE") {
@@ -211,6 +360,12 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
           setGoogleLoading(false);
           setCurrentPage("login-email");
         }
+=======
+        if (!token || !user) return;
+        handleGooglePayloadRef.current({ token, user });
+      } else if (event.data.type === "GOOGLE_AUTH_FAILURE") {
+        handleGoogleFailureRef.current(String(event.data.error || ""));
+>>>>>>> local
       }
     };
 
@@ -237,6 +392,7 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
     // Real Passport.js Flow
     setIsLoading(true);
     setError("");
+<<<<<<< main
 
     console.log("[Auth] Initiating Google OAuth popup. Target API URL:", API_URL);
 
@@ -272,6 +428,10 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
         setGoogleLoading(false);
       }
     }, 1500);
+=======
+    // Stay inside the same browser tab instead of opening a separate popup window
+    window.location.href = `${API_URL}/auth/google?origin=${encodeURIComponent(window.location.origin)}`;
+>>>>>>> local
   };
 
   const handleCustomGoogleSubmit = () => {
@@ -316,6 +476,21 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
         setDetectedUser({});
       }
 
+<<<<<<< main
+=======
+      const memberProfile = findManMadhanMemberByEmail(fullEmail);
+      setDetectedUser(
+        memberProfile
+          ? {
+              username: memberProfile.manmadhan_name,
+              realName: memberProfile.real_name,
+              role: memberProfile.roles.join(' · '),
+              tier: memberProfile.tier,
+              manmadhanId: memberProfile.manmadhan_id,
+            }
+          : {}
+      );
+>>>>>>> local
       setIsLoading(false);
       goTo("login-password");
     } catch (err: any) {
@@ -336,16 +511,37 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
 
     const fullEmail = email.includes("@") ? email : `${email}@gmail.com`;
 
+<<<<<<< main
     // ── Offline login: use cached credentials ─────────────
+=======
+    // Offline login: permitted only in installed PWA standalone mode
+>>>>>>> local
     const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
     if (isOffline) {
+      if (!isStandalonePwa()) {
+        setError("Offline access is only available in the installed PWA app. Please connect to the internet to sign in.");
+        setIsLoading(false);
+        return;
+      }
       try {
         const { getOfflineAuthRecord, sha256 } = await import("@/lib/offlineCache");
         const record = await getOfflineAuthRecord(fullEmail);
+<<<<<<< main
         if (record) {
           const inputHash = await sha256(pass);
           if (inputHash === record.passkeyHash) {
             // Restore session from cached record
+=======
+        const maxOfflineAgeMs = 24 * 60 * 60 * 1000;
+        if (record && Date.now() - record.cachedAt <= maxOfflineAgeMs) {
+          const matched = await verifyOfflinePasskey(pass, record);
+          if (matched) {
+            if (rememberMe) {
+              localStorage.setItem("remembered_email", fullEmail);
+            } else {
+              localStorage.removeItem("remembered_email");
+            }
+>>>>>>> local
             handleSuccessfulAuth({ token: record.token, user: record.user });
             return;
           }
@@ -382,6 +578,7 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
         return;
       }
 
+<<<<<<< main
       // Cache credentials for future offline login
       try {
         const { cacheAuthRecord, sha256 } = await import("@/lib/offlineCache");
@@ -394,6 +591,21 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
           cachedAt: Date.now(),
         });
       } catch { /* non-critical */ }
+=======
+      if (rememberMe) {
+        localStorage.setItem("remembered_email", fullEmail);
+      } else {
+        localStorage.removeItem("remembered_email");
+      }
+
+      if (isStandalonePwa()) {
+        try {
+          const { createOfflineAuthRecord, cacheAuthRecord } = await import("@/lib/offlineCache");
+          const record = await createOfflineAuthRecord(fullEmail, pass, data.token, data.user);
+          await cacheAuthRecord(record);
+        } catch { /* non-critical */ }
+      }
+>>>>>>> local
 
       // Standard login for existing accounts
       handleSuccessfulAuth(data);
@@ -653,8 +865,13 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
             {/* Mobile Back/Close Button */}
             <button
               onClick={() => {
-                if (currentPage !== "login-email") goTo("login-email");
-                else onClose();
+                if (currentPage === "lost-key" || currentPage === "reset") {
+                  goTo(email ? "login-password" : "login-email");
+                } else if (currentPage !== "login-email") {
+                  goTo("login-email");
+                } else {
+                  onClose();
+                }
               }}
               className="md:hidden absolute left-4 z-[100] w-10 h-10 flex items-center justify-center rounded-full bg-[var(--bg2)]/50 border border-[var(--border2)] text-[var(--muted)] hover:text-[var(--text)] transition-all duration-250 backdrop-blur-md cursor-pointer outline-none focus:outline-none"
               style={{ top: "calc(16px + env(safe-area-inset-top))" }}
@@ -907,22 +1124,29 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
                         Account Found
                       </h1>
 
-                      <div className="w-full flex items-center gap-4 p-3 rounded-[14px] bg-[var(--bg2)]/50 border border-[var(--border2)]">
-                        <div className="w-12 h-12 rounded-[10px] bg-gradient-to-br from-[var(--neon)]/20 to-[var(--emerald)]/20 flex items-center justify-center text-[var(--text)] font-bold text-lg border border-[var(--border2)] shadow-sm">
-                          {(detectedUser.username || email).charAt(0).toUpperCase()}
+                      <div className="w-full flex items-center gap-3.5 p-3.5 rounded-[14px] bg-slate-50/90 border border-slate-200/80">
+                        <div className="w-12 h-12 rounded-[10px] bg-gradient-to-br from-[var(--neon)]/20 to-[var(--emerald)]/20 flex items-center justify-center text-[var(--text)] font-bold text-lg border border-[var(--border2)] shadow-sm shrink-0">
+                          {(detectedUser.realName || detectedUser.username || email).charAt(0).toUpperCase()}
                         </div>
-                        <div className="flex flex-col text-left">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[14px] font-semibold text-[var(--text)]">
+                        <div className="flex flex-col text-left min-w-0 flex-1 gap-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[14px] font-bold text-[var(--text)] truncate">
                               {detectedUser.username || "ManMadhan Member"}
                             </span>
-                            {detectedUser.role && (
-                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[var(--neon)]/10 text-[var(--neon)] text-[9px] font-bold uppercase tracking-wider">
-                                {detectedUser.role === 'owner' ? 'Owner' : detectedUser.role}
+                            {detectedUser.tier && (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[9px] font-bold uppercase tracking-wider shrink-0">
+                                {detectedUser.tier}
                               </span>
                             )}
                           </div>
-                          <span className="text-[12px] text-[var(--muted)]">{email.includes('@') ? email : email + '@gmail.com'}</span>
+                          {detectedUser.role && (
+                            <span className="text-[11px] font-semibold text-[var(--neon)] truncate">
+                              {detectedUser.role}
+                            </span>
+                          )}
+                          <span className="text-[12px] text-[var(--muted)] truncate">
+                            {email.includes('@') ? email : email + '@gmail.com'}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -965,9 +1189,21 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
                         )}
 
                         <div className="flex items-center justify-between mt-1 mb-2 px-1">
-                          <label className="flex items-center gap-2 cursor-pointer group">
-                            <div className="w-4 h-4 rounded-[4px] border border-[var(--border2)] bg-[var(--input-bg)] flex items-center justify-center group-hover:border-[var(--neon)] transition-all">
-                              <div className="w-2 h-2 rounded-[2px] bg-[var(--neon)] opacity-0 group-active:opacity-100 transition-opacity" />
+                          <label className="flex items-center gap-2 cursor-pointer group select-none">
+                            <input
+                              type="checkbox"
+                              checked={rememberMe}
+                              onChange={(e) => setRememberMe(e.target.checked)}
+                              className="sr-only"
+                            />
+                            <div
+                              className={`w-4 h-4 rounded-[4px] border flex items-center justify-center transition-all ${
+                                rememberMe
+                                  ? "border-[var(--neon)] bg-[var(--neon)] text-white"
+                                  : "border-[var(--border2)] bg-[var(--input-bg)] group-hover:border-[var(--neon)]"
+                              }`}
+                            >
+                              {rememberMe && <CheckCircle2 size={11} className="stroke-[2.5]" />}
                             </div>
                             <span className="text-[11px] font-medium text-[var(--muted)]">Remember me</span>
                           </label>
@@ -1009,7 +1245,7 @@ export default function LoginModal({ isOpen, onClose }: LoginModalProps) {
                     transition={{ duration: 0.25, ease: "easeInOut" }}
                     className="flex flex-col w-full"
                   >
-                    <button type="button" onClick={() => goTo("login-email")} className="hidden md:flex items-center gap-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--neon)] transition-colors mb-6 w-fit cursor-pointer">
+                    <button type="button" onClick={() => goTo(email ? "login-password" : "login-email")} className="hidden sm:flex items-center gap-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--neon)] transition-colors mb-6 w-fit cursor-pointer">
                       ← Back to login
                     </button>
 

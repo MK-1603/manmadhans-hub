@@ -13,8 +13,8 @@ import { WifiOff, Wifi, RefreshCw } from "lucide-react";
 import {
   cacheTools,
   cacheCategories,
-
   isOnline,
+  isStandalonePwa,
   onNetworkChange,
 } from "@/lib/offlineCache";
 
@@ -107,9 +107,11 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
       if (nowOnline) {
         setJustCameOnline(true);
         setShowBanner(false);
-        // Re-cache data when back online
+        // Pre-cache offline data only inside installed PWA standalone mode
         const token = localStorage.getItem("session_token");
-        preCacheData(token);
+        if (token && isStandalonePwa()) {
+          preCacheData(token);
+        }
         // Hide "back online" toast after 3s
         setTimeout(() => setJustCameOnline(false), 3000);
       } else {
@@ -118,10 +120,16 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
       }
     });
 
+<<<<<<< main
     // Pre-cache on initial load if online
     if (currentlyOnline) {
       const token = localStorage.getItem("session_token");
       // Delay slightly to not block initial render
+=======
+    // Pre-cache only for authenticated sessions inside installed PWA standalone mode
+    const token = localStorage.getItem("session_token");
+    if (currentlyOnline && token && isStandalonePwa()) {
+>>>>>>> local
       const timer = setTimeout(() => preCacheData(token), 2000);
       return () => {
         cleanup();

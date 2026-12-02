@@ -125,6 +125,14 @@ export function isOnline(): boolean {
   return typeof navigator !== 'undefined' ? navigator.onLine : true;
 }
 
+export function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    Boolean((window.navigator as { standalone?: boolean }).standalone)
+  );
+}
+
 export function onNetworkChange(callback: (online: boolean) => void): () => void {
   const onOnline = () => callback(true);
   const onOffline = () => callback(false);

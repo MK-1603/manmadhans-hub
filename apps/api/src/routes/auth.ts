@@ -3,11 +3,21 @@ import crypto from 'crypto';
 import { query } from '../lib/db.js';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+<<<<<<< main
 import { logSecurityEvent } from '../lib/logger.js';
 import passport from 'passport';
 import { io } from '../lib/socket.js';
 import rateLimit from 'express-rate-limit';
 import { authorize } from '../middleware/auth.js';
+=======
+import passport from 'passport';
+import rateLimit from 'express-rate-limit';
+import { query } from '../lib/db.js';
+import { globalCache } from '../lib/cache.js';
+import { logSecurityEvent } from '../lib/logger.js';
+import { authorize, invalidateUserAuthCache, AuthenticatedUser } from '../middleware/auth.js';
+import { VERSION, getJwtSecret, getJwtExpiresIn, getClientUrl, getApiUrl, getCorsOrigins } from '../config/env.js';
+>>>>>>> local
 
 const router = Router();
 const JWT_SECRET = process.env.SESSION_SECRET;
@@ -390,15 +400,50 @@ router.post('/google', async (req: Request, res: Response) => {
   }
 });
 
+<<<<<<< main
 /**
  * @route GET /api/v1/auth/google
  * @desc  Redirect user to Google Consent Screen via Passport.js
  */
+=======
+function getRequestCallbackUrl(req: Request): string {
+  const host = req.get('host');
+  if (host) {
+    const normalizedHost = host.startsWith('127.0.0.1') ? host.replace('127.0.0.1', 'localhost') : host;
+    const isLocal = normalizedHost.startsWith('localhost:') || normalizedHost === 'localhost';
+    const proto = isLocal ? 'http' : req.protocol || 'https';
+    const pathPrefix = isLocal ? '/api/auth/google/callback' : `/api/${VERSION}/auth/google/callback`;
+    return `${proto}://${normalizedHost}${pathPrefix}`;
+  }
+  const base = getApiUrl();
+  return `${base}/api/${VERSION}/auth/google/callback`;
+}
+
+function resolveAllowedFrontendOrigin(candidate?: unknown): string {
+  const allowed = getCorsOrigins();
+  if (typeof candidate === 'string') {
+    const normalized = candidate.trim().replace(/\/$/, '');
+    if (allowed.includes(normalized)) {
+      return normalized;
+    }
+  }
+  return getClientUrl() || allowed[0] || '';
+}
+
+>>>>>>> local
 router.get('/google', (req: Request, res: Response, next) => {
   if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
     return res.status(501).json({ error: 'Google OAuth is not configured on this server.' });
   }
-  passport.authenticate('google', { scope: ['profile', 'email'], session: false })(req, res, next);
+  const frontendOrigin = resolveAllowedFrontendOrigin(req.query.origin);
+  const state = frontendOrigin ? Buffer.from(frontendOrigin, 'utf8').toString('base64url') : undefined;
+  const callbackURL = getRequestCallbackUrl(req);
+  (passport.authenticate as any)('google', {
+    scope: ['profile', 'email'],
+    session: false,
+    callbackURL,
+    ...(state ? { state } : {}),
+  })(req, res, next);
 });
 
 /**
@@ -406,23 +451,57 @@ router.get('/google', (req: Request, res: Response, next) => {
  * @desc  Google OAuth callback handler. Communicates credentials back to the opener window.
  */
 router.get('/google/callback', (req: Request, res: Response, next) => {
+<<<<<<< main
   const clientUrl = process.env.CORS_ORIGIN || 'http://localhost:3000';
   passport.authenticate('google', { session: false }, async (err: any, user: any, info: any) => {
+=======
+  let stateOrigin = '';
+  if (typeof req.query.state === 'string' && req.query.state) {
+    try {
+      stateOrigin = Buffer.from(req.query.state, 'base64url').toString('utf8');
+    } catch {
+      stateOrigin = '';
+    }
+  }
+  const clientUrl = resolveAllowedFrontendOrigin(stateOrigin);
+  if (!clientUrl) {
+    return res.status(500).send('CORS_ORIGIN / CLIENT_URL is not configured.');
+  }
+
+  const callbackURL = getRequestCallbackUrl(req);
+  (passport.authenticate as any)('google', { session: false, callbackURL }, async (err: any, user: any, info: any) => {
+    const safeTargetOrigin = JSON.stringify(clientUrl);
+    // Allow the callback script to postMessage & redirect on both localhost and production Render
+    res.removeHeader('Content-Security-Policy');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+
+>>>>>>> local
     if (err || !user) {
       const errMsg = info?.message || (err as Error)?.message || 'Google authentication failed';
+      await logSecurityEvent('Failed Google OAuth Callback', 'High', `IP: ${req.ip || 'Unknown'}`, errMsg).catch(() => {});
+      const fallbackErrUrl = JSON.stringify(`${clientUrl}/?oauth_error=${encodeURIComponent(errMsg)}`);
       return res.send(`
         <!DOCTYPE html>
         <html>
         <head><title>Auth Failed</title></head>
         <body>
           <script>
-            try {
+            (function() {
               var msg = { type: 'GOOGLE_AUTH_FAILURE', error: ${JSON.stringify(errMsg)} };
+<<<<<<< main
               if (window.opener) {
                 window.opener.postMessage(msg, '${clientUrl}');
+=======
+              if (window.opener && !window.opener.closed) {
+                try {
+                  window.opener.postMessage(msg, ${safeTargetOrigin});
+                  setTimeout(function() { window.close(); }, 120);
+                  return;
+                } catch(e) {}
+>>>>>>> local
               }
-            } catch(e) {}
-            setTimeout(function() { window.close(); }, 100);
+              window.location.replace(${fallbackErrUrl});
+            })();
           </script>
         </body>
         </html>
@@ -439,13 +518,32 @@ router.get('/google/callback', (req: Request, res: Response, next) => {
 
       await logSecurityEvent('Successful Google Authentication', 'Low', `IP: ${req.ip || 'Unknown'}`, user.username);
 
-      const userData = JSON.stringify({
+      const userPayload = {
         id: user.id,
         email: user.email,
         username: user.username,
+<<<<<<< main
         role: user.role,
         mustChangePassword: user.must_change_password
       });
+=======
+        role: String(user.role || '').toLowerCase() === 'owner' ? 'owner' : 'member',
+        mustChangePassword: Boolean(user.must_change_password),
+      };
+      const userData = JSON.stringify(userPayload);
+
+      const oauthCode = jwt.sign(
+        {
+          type: 'oauth_exchange',
+          jti: crypto.randomBytes(16).toString('hex'),
+          token,
+          user: userPayload,
+        },
+        getJwtSecret(),
+        { expiresIn: '60s' }
+      );
+      const fallbackUrl = JSON.stringify(`${clientUrl}/?oauth_code=${encodeURIComponent(oauthCode)}`);
+>>>>>>> local
 
       return res.send(`
         <!DOCTYPE html>
@@ -453,40 +551,90 @@ router.get('/google/callback', (req: Request, res: Response, next) => {
         <head><title>Auth Success</title></head>
         <body>
           <script>
-            try {
+            (function() {
               var msg = {
                 type: 'GOOGLE_AUTH_SUCCESS',
                 token: ${JSON.stringify(token)},
                 user: ${userData}
               };
+<<<<<<< main
               if (window.opener) {
                 window.opener.postMessage(msg, '${clientUrl}');
+=======
+              if (window.opener && !window.opener.closed) {
+                try {
+                  window.opener.postMessage(msg, ${safeTargetOrigin});
+                  setTimeout(function() { window.close(); }, 120);
+                  return;
+                } catch(e) {}
+>>>>>>> local
               }
-            } catch(e) {}
-            setTimeout(function() { window.close(); }, 100);
+              window.location.replace(${fallbackUrl});
+            })();
           </script>
         </body>
         </html>
       `);
+<<<<<<< main
     } catch (error: any) {
+=======
+    } catch {
+      const fallbackErrUrl = JSON.stringify(`${clientUrl}/?oauth_error=${encodeURIComponent('Internal token generation error')}`);
+>>>>>>> local
       return res.send(`
         <!DOCTYPE html>
         <html>
         <head><title>Auth Error</title></head>
         <body>
           <script>
+<<<<<<< main
             try {
               if (window.opener) {
                 window.opener.postMessage({ type: 'GOOGLE_AUTH_FAILURE', error: 'Internal token generation error' }, '${clientUrl}');
+=======
+            (function() {
+              if (window.opener && !window.opener.closed) {
+                try {
+                  window.opener.postMessage({ type: 'GOOGLE_AUTH_FAILURE', error: 'Internal token generation error' }, ${safeTargetOrigin});
+                  setTimeout(function() { window.close(); }, 120);
+                  return;
+                } catch(e) {}
+>>>>>>> local
               }
-            } catch(e) {}
-            setTimeout(function() { window.close(); }, 100);
+              window.location.replace(${fallbackErrUrl});
+            })();
           </script>
         </body>
         </html>
       `);
     }
   })(req, res, next);
+});
+
+router.post('/google/exchange', authLimiter, (req: Request, res: Response) => {
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!code) {
+    return res.status(400).json({ error: 'OAuth exchange code is required' });
+  }
+  try {
+    const decoded = jwt.verify(code, getJwtSecret()) as {
+      type?: string;
+      jti?: string;
+      token?: string;
+      user?: Record<string, unknown>;
+    };
+    if (decoded.type !== 'oauth_exchange' || !decoded.jti || !decoded.token || !decoded.user) {
+      return res.status(401).json({ error: 'Invalid OAuth exchange code.' });
+    }
+    const usedKey = `used-oauth-${decoded.jti}`;
+    if (globalCache.get(usedKey)) {
+      return res.status(401).json({ error: 'OAuth session expired. Please try signing in again.' });
+    }
+    globalCache.set(usedKey, true, 65000);
+    return res.json({ token: decoded.token, user: decoded.user });
+  } catch {
+    return res.status(401).json({ error: 'OAuth session expired. Please try signing in again.' });
+  }
 });
 
 export default router;
